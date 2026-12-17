@@ -56,10 +56,18 @@
     const d = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}+09:00`);
     return Number.isNaN(d.getTime()) ? null : d;
   }
-  function formatTime(kstStr, isoStr, lang, withSeconds) {
+  function formatTime(kstStr, isoStr, lang, withSeconds, useLocalUi) {
     if (lang !== 'en') return kstStr || (isoStr ? kst(isoStr, withSeconds) : '');
     const d = (isoStr ? new Date(isoStr) : null) || parseKstToDate(kstStr);
     if (!d || Number.isNaN(d.getTime())) return String(kstStr || '').replace(/\s*KST\b/g, ' UTC');
+    if (useLocalUi) {
+      try {
+        return new Intl.DateTimeFormat('en-US', {
+          month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+          ...(withSeconds ? { second: '2-digit' } : {})
+        }).format(d);
+      } catch (e) { /* Intl 미지원 시 UTC 폴백 */ }
+    }
     return utc(d, withSeconds);
   }
   function clampPct(v) {

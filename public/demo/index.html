@@ -46,6 +46,7 @@
       <button type="button" class="btn btn-outline" id="shareBtn"><span class="lg">라이브 공유</span><span class="sm">공유</span></button>
       <button type="button" class="btn btn-text" id="clientModeBtn" aria-pressed="false"><span class="lg">클라이언트 보기</span><span class="sm">고객 보기</span></button>
       <span class="client-fixed-badge" id="clientFixedBadge" hidden>클라이언트 검토 모드</span>
+      <span class="guest-lang" id="guestLang" role="group" aria-label="Language" hidden><button type="button" data-lang="ko" aria-label="한국어">KO</button><button type="button" data-lang="en" aria-label="English">EN</button></span>
       <button type="button" class="btn btn-text" id="pricingBtn">요금 안내</button>
     </div>
     <div class="approve-group" id="approveGroup">
@@ -175,46 +176,57 @@
 <!-- 내 시안 올리기 · 화면 캡처 · 피그마 연동 -->
 <div class="backdrop" id="uploadModal" hidden>
   <div class="modal modal-upload" role="dialog" aria-modal="true" aria-labelledby="uploadTitle" aria-describedby="uploadDesc">
-    <h2 id="uploadTitle" class="modal-title">내 시안 올리기</h2>
-    <p id="uploadDesc" class="modal-desc">시안 이미지 업로드, 라이브 화면 캡처, 클립보드 붙여넣기(Ctrl+V), 피그마 프레임 가져오기를 지원합니다.</p>
-    <div class="import-bar">
-      <button type="button" class="btn btn-outline btn-sm" id="captureScreenBtn">화면 캡처</button>
-      <button type="button" class="btn btn-outline btn-sm" id="figmaToggleBtn" aria-expanded="false" aria-controls="figmaBox">피그마 가져오기</button>
-      <select id="importTargetVer" class="cmp-select" aria-label="가져올 대상 버전"></select>
-    </div>
-    <div class="figma-box" id="figmaBox" hidden>
-      <p class="figma-tip">피그마 프레임 링크 + 개인 토큰으로 바로 가져오거나, 피그마에서 Copy as PNG(Ctrl+Shift+C) 후 Ctrl+V로 붙여넣으세요. 토큰은 서버에 저장되지 않습니다.</p>
-      <div class="field">
-        <label class="label" for="figmaUrl">피그마 프레임 URL</label>
-        <input id="figmaUrl" type="text" autocomplete="off" placeholder="https://www.figma.com/design/...?...&node-id=1-2">
+    <div class="modal-sticky-head">
+      <div>
+        <h2 id="uploadTitle" class="modal-title">내 시안 올리기</h2>
+        <p id="uploadDesc" class="modal-desc modal-desc-tight">시안 이미지 업로드, 라이브 화면 캡처, 클립보드 붙여넣기(Ctrl+V), 피그마 프레임 가져오기를 지원합니다.</p>
       </div>
-      <div class="field">
-        <label class="label" for="figmaToken">피그마 개인 토큰 <span class="opt">(Personal Access Token)</span></label>
-        <input id="figmaToken" type="password" autocomplete="off" placeholder="figd_...">
-      </div>
-      <p class="field-error" id="figmaErr" role="alert"></p>
-      <div class="composer-actions">
-        <button type="button" class="btn btn-ink btn-sm" id="figmaFetchBtn">피그마 프레임 가져오기</button>
-      </div>
+      <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
     </div>
-    <div class="field field-compact">
-      <label class="label" for="upProjectName">프로젝트 이름 <span class="opt">(선택 · 비워두면 기존 이름 유지)</span></label>
-      <input id="upProjectName" type="text" autocomplete="off" maxlength="80" placeholder="예: OO브랜드 2026 홈페이지 리뉴얼">
-    </div>
-    <div class="slots" id="uploadSlots"></div>
-    <div class="upload-meta-row">
-      <p class="cond" id="slotCond">PNG, JPG, WebP · 파일당 최대 15MB</p>
-      <button type="button" class="btn btn-outline btn-sm" id="addVersionBtn">+ 새 버전 추가</button>
-    </div>
-    <fieldset class="field pin-mode-group" id="uploadPinModeGroup" hidden>
-      <legend class="label">기존 핀 처리</legend>
-      <div class="radio-col">
-        <label class="radio radio-block"><input type="radio" name="upPinMode" value="keep"> <span id="upPinKeepLabel">기존 핀 유지 (같은 시안의 수정본 교체)</span></label>
-        <label class="radio radio-block"><input type="radio" name="upPinMode" value="clear"> <span id="upPinClearLabel">기존 핀 모두 비우고 새 시안으로 시작</span></label>
+    <div class="modal-scroll-body">
+      <div class="import-bar">
+        <button type="button" class="btn btn-outline btn-sm" id="captureScreenBtn">화면 캡처</button>
+        <button type="button" class="btn btn-outline btn-sm" id="figmaToggleBtn" aria-expanded="false" aria-controls="figmaBox">피그마 가져오기</button>
+        <span class="import-ver-wrap">
+          <label class="import-ver-label" for="importTargetVer">적용 버전</label>
+          <select id="importTargetVer" class="cmp-select" aria-label="가져올 대상 버전"></select>
+        </span>
       </div>
-    </fieldset>
-    <p class="notice" id="uploadPinNote" hidden></p>
-    <div class="modal-actions">
+      <div class="figma-box" id="figmaBox" hidden>
+        <p class="figma-tip">피그마 프레임 링크 + 개인 토큰으로 바로 가져오거나, 피그마에서 Copy as PNG(Ctrl+Shift+C) 후 Ctrl+V로 붙여넣으세요. 토큰은 서버에 저장되지 않습니다.</p>
+        <div class="field">
+          <label class="label" for="figmaUrl">피그마 프레임 URL</label>
+          <input id="figmaUrl" type="text" autocomplete="off" placeholder="https://www.figma.com/design/...?...&node-id=1-2">
+        </div>
+        <div class="field">
+          <label class="label" for="figmaToken">피그마 개인 토큰</label>
+          <input id="figmaToken" type="password" autocomplete="off" placeholder="figd_...">
+          <p class="cond figma-token-help">발급 경로: Figma Settings → Security → Personal access tokens (File content: Read)</p>
+        </div>
+        <p class="field-error" id="figmaErr" role="alert"></p>
+        <div class="composer-actions">
+          <button type="button" class="btn btn-ink btn-sm" id="figmaFetchBtn">피그마 프레임 가져오기</button>
+        </div>
+      </div>
+      <div class="field field-compact">
+        <label class="label" for="upProjectName">프로젝트 이름 <span class="opt">(선택 · 비워두면 기존 이름 유지)</span></label>
+        <input id="upProjectName" type="text" autocomplete="off" maxlength="80" placeholder="예: OO브랜드 2026 홈페이지 리뉴얼">
+      </div>
+      <div class="slots" id="uploadSlots"></div>
+      <div class="upload-meta-row">
+        <p class="cond" id="slotCond">PNG, JPG, WebP · 파일당 최대 15MB</p>
+        <button type="button" class="btn btn-outline btn-sm" id="addVersionBtn">+ 새 버전 추가</button>
+      </div>
+      <fieldset class="field pin-mode-group" id="uploadPinModeGroup" hidden>
+        <legend class="label">기존 핀 처리</legend>
+        <div class="radio-col">
+          <label class="radio radio-block"><input type="radio" name="upPinMode" value="keep"> <span id="upPinKeepLabel">기존 핀 유지 (같은 시안의 수정본 교체)</span></label>
+          <label class="radio radio-block"><input type="radio" name="upPinMode" value="clear"> <span id="upPinClearLabel">기존 핀 모두 비우고 새 시안으로 시작</span></label>
+        </div>
+      </fieldset>
+      <p class="notice" id="uploadPinNote" hidden></p>
+    </div>
+    <div class="modal-actions modal-sticky-foot">
       <button type="button" class="btn btn-outline" data-close>취소</button>
       <button type="button" class="btn btn-ink" id="uploadApply" disabled>시안 교체</button>
     </div>
@@ -224,8 +236,13 @@
 <!-- 실시간 클라우드 공유 -->
 <div class="backdrop" id="shareModal" hidden>
   <div class="modal modal-project" role="dialog" aria-modal="true" aria-labelledby="shareTitle" aria-describedby="shareDesc">
-    <h2 id="shareTitle" class="modal-title">실시간 클라우드 공유</h2>
-    <p id="shareDesc" class="modal-desc">실시간 클라우드 링크를 만들면 여러 노트북과 스마트폰(카톡)에서 가입 없이 동시에 접속해 핀·답글·화면 캡처·승인을 라이브로 동기화할 수 있습니다.</p>
+    <div class="modal-head-row">
+      <div>
+        <h2 id="shareTitle" class="modal-title">실시간 클라우드 공유</h2>
+        <p id="shareDesc" class="modal-desc modal-desc-tight">실시간 클라우드 링크를 만들면 여러 노트북과 스마트폰(카톡)에서 가입 없이 동시에 접속해 핀·답글·화면 캡처·승인을 라이브로 동기화할 수 있습니다.</p>
+      </div>
+      <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
+    </div>
     <div id="shareCreatePane">
       <p class="notice">링크는 14일간 유지되며, 클라이언트 링크에서는 디자이너 핀 수정·삭제와 잠금 해제가 자동 차단됩니다.</p>
       <p class="field-error" id="shareCreateErr" role="alert"></p>
@@ -241,15 +258,22 @@
         <div class="share-copy-row">
           <input id="shareClientUrl" type="text" readonly class="num">
           <button type="button" class="btn btn-ink btn-sm" id="shareCopyClientBtn">복사</button>
+          <button type="button" class="btn btn-outline btn-sm" id="shareCopyInviteBtn">안내 문구 복사</button>
         </div>
       </div>
-      <div class="field" id="shareEditorWrap">
-        <label class="label" for="shareEditorUrl">에이전시 편집 링크 <span class="opt">(팀원·내 다른 노트북용 · 시안 업로드/잠금해제 가능)</span></label>
-        <div class="share-copy-row">
-          <input id="shareEditorUrl" type="text" readonly class="num">
-          <button type="button" class="btn btn-outline btn-sm" id="shareCopyEditorBtn">복사</button>
+      <details class="editor-link-guard" id="shareEditorWrap">
+        <summary class="editor-guard-summary">
+          <span>에이전시 편집 링크 열기</span>
+          <span class="guard-warn-badge">팀 내부 전용 · 고객 공유 금지</span>
+        </summary>
+        <div class="editor-guard-body">
+          <label class="label" for="shareEditorUrl">에이전시 편집 링크 <span class="opt">(팀원·내 다른 노트북용 · 시안 업로드/잠금해제 가능)</span></label>
+          <div class="share-copy-row">
+            <input id="shareEditorUrl" type="text" readonly class="num">
+            <button type="button" class="btn btn-outline btn-sm" id="shareCopyEditorBtn">편집 링크 복사</button>
+          </div>
         </div>
-      </div>
+      </details>
       <div class="modal-actions">
         <button type="button" class="btn btn-ink" data-close>닫기</button>
       </div>
@@ -363,8 +387,13 @@
 <!-- 최종 시안 승인 -->
 <div class="backdrop" id="approveModal" hidden>
   <form class="modal modal-approve" role="dialog" aria-modal="true" aria-labelledby="approveTitle" aria-describedby="approveDesc" novalidate>
-    <h2 id="approveTitle" class="modal-title">최종 시안 승인</h2>
-    <p id="approveDesc" class="modal-desc">승인할 버전과 승인자 정보를 확인해 주세요.</p>
+    <div class="modal-head-row">
+      <div>
+        <h2 id="approveTitle" class="modal-title">최종 시안 승인</h2>
+        <p id="approveDesc" class="modal-desc modal-desc-tight">승인할 버전과 승인자 정보를 확인해 주세요.</p>
+      </div>
+      <button type="button" class="modal-x" data-close aria-label="닫기">×</button>
+    </div>
     <p class="warn" id="approveWarn" role="alert" hidden></p>
     <fieldset class="field">
       <legend class="label">승인 버전</legend>
@@ -374,29 +403,35 @@
       </div>
       <div class="ap-thumb"><img id="apThumb" alt="" hidden><span id="apThumbEmpty" class="ap-thumb-empty" hidden>—</span><span id="apThumbLabel" class="num"></span></div>
     </fieldset>
-    <div class="field-grid">
-      <div class="field">
-        <label class="label" for="apName">승인자 이름 <span class="req-mark">(필수)</span></label>
-        <input id="apName" type="text" autocomplete="off" aria-describedby="apNameErr" maxlength="60">
-        <p class="field-error" id="apNameErr"></p>
-      </div>
-      <div class="field">
-        <label class="label" for="apEmail">승인자 이메일 <span class="opt">(선택)</span></label>
-        <input id="apEmail" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com">
-      </div>
-    </div>
     <div class="field">
-      <label class="label" for="apOrg">소속/직함 <span class="opt">(선택)</span></label>
-      <input id="apOrg" type="text" autocomplete="off" maxlength="80">
+      <label class="label" for="apName">승인자 이름 <span class="req-mark">(필수)</span></label>
+      <input id="apName" type="text" autocomplete="off" aria-describedby="apNameErr" maxlength="60">
+      <p class="field-error" id="apNameErr"></p>
     </div>
-    <div class="field">
-      <label class="label" for="apNote">승인 메모 <span class="opt">(선택)</span></label>
-      <textarea id="apNote" rows="2" maxlength="1000"></textarea>
-    </div>
+    <details class="ap-optional" id="apOptionalDetails">
+      <summary class="ap-optional-sum">추가 정보 입력 (이메일 · 소속 · 메모 · 선택)</summary>
+      <div class="ap-optional-body">
+        <div class="field-grid">
+          <div class="field">
+            <label class="label" for="apEmail">승인자 이메일 <span class="opt">(선택)</span></label>
+            <input id="apEmail" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com">
+          </div>
+          <div class="field">
+            <label class="label" for="apOrg">소속/직함 <span class="opt">(선택)</span></label>
+            <input id="apOrg" type="text" autocomplete="off" maxlength="80">
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="apNote">승인 메모 <span class="opt">(선택)</span></label>
+          <textarea id="apNote" rows="2" maxlength="1000"></textarea>
+        </div>
+      </div>
+    </details>
     <div class="field">
       <label class="ap-agree"><input id="apAgree" type="checkbox"><span id="apAgreeLabel">선택한 버전을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.</span></label>
       <p class="field-error" id="apAgreeErr" role="alert"></p>
     </div>
+    <p class="ap-outcome" id="apOutcomeNote">확정 즉시 이 검수 룸이 잠기며, 인쇄·PDF용 최종 승인서(승인 일시·원본 확인 코드 포함)가 발급됩니다.</p>
     <p class="field-error" id="apFormErr" role="alert"></p>
     <div class="modal-actions">
       <button type="button" class="btn btn-outline" data-close>취소</button>
