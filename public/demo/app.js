@@ -4,19 +4,72 @@
   const C = window.SiancheckCore;
   const SAMPLE = window.SIANCHECK_SAMPLE;
   const STORE_KEY = 'siancheck.workspace.v1';
+  const AUTHOR_KEY = 'siancheck.author.v1';
   const IDB_NAME = 'siancheck.assets.v1';
   const IDB_STORE = 'images';
+  const DEMO_LANG = (window.SiancheckDemo && window.SiancheckDemo.lang) || (document.documentElement.lang === 'en' ? 'en' : 'ko');
   const COMPARE_BAR_H = 29;                           // 비교 헤더 바 28px + 시안 경계선 1px
   const MIN_SCALE = 0.2, MAX_SCALE = 4;
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
   const mqMobile = window.matchMedia('(max-width: 760px)');
   const mqReduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const fmtTime = (kstStr, isoStr, withSec) => C.formatTime(kstStr, isoStr, DEMO_LANG, !!withSec);
+
+  function loadAuthor() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AUTHOR_KEY) || 'null');
+      if (raw && typeof raw.author === 'string' && raw.author.trim()) {
+        return { author: raw.author.trim().slice(0, 40), role: raw.role === 'client' ? 'client' : 'designer' };
+      }
+    } catch (e) { /* 무시 */ }
+    return null;
+  }
+  function saveAuthor(me) {
+    try {
+      if (me && me.author) localStorage.setItem(AUTHOR_KEY, JSON.stringify({ author: me.author, role: me.role }));
+      else localStorage.removeItem(AUTHOR_KEY);
+    } catch (e) { /* 무시 */ }
+  }
+  async function computeSha256(src) {
+    try {
+      if (!src || !window.crypto || !crypto.subtle) return '';
+      let bytes;
+      if (src.startsWith('data:')) {
+        const b64 = src.split(',')[1] || '';
+        const bin = atob(b64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } else {
+        const res = await fetch(src);
+        bytes = new Uint8Array(await res.arrayBuffer());
+      }
+      const hashBuf = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) { return ''; }
+  }
+  function renderLinkified(text) {
+    const str = String(text || '');
+    const re = /(https?:\/\/[^\s<>"']+)/g;
+    const parts = [];
+    let last = 0, m;
+    while ((m = re.exec(str))) {
+      if (m.index > last) parts.push(str.slice(last, m.index));
+      const url = m[1].replace(/[.,!?;:)\]]+$/, '');
+      const trail = m[1].slice(url.length);
+      parts.push(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', onclick: e => e.stopPropagation() }, url));
+      if (trail) parts.push(trail);
+      last = m.index + m[0].length;
+    }
+    if (last < str.length) parts.push(str.slice(last));
+    return parts.length ? parts : [str];
+  }
 
   let workspace;
   let state;
   const uploadCache = Object.create(null);            // { [projectId]: { v1: dataURL|null, v2: dataURL|null } }
   const idbSaved = Object.create(null);               // { [projectId:v]: true }
+  const clientOwnedPins = new Set();
   let idbFallback = false;
   const URL_CLIENT_MODE = (function () {
     try { return new URLSearchParams(location.search).get('mode') === 'client'; } catch (e) { return false; }
@@ -26,14 +79,17 @@
 
   const ALL_VER_KEYS = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'];
   function freshUi() {
+    const savedMe = loadAuthor();
     return {
-      view: 'v2', cmpA: 'v1', cmpB: 'v2', filter: 'all', search: '', selected: 'PIN-04', scale: null, scaleMode: 'auto', tool: 'pin', spacePan: false,
+      view: 'v2', cmpA: 'v1', cmpB: 'v2', filter: 'all', sort: 'priority', search: '', selected: null, scale: null, scaleMode: 'auto', tool: 'pin', spacePan: false,
       showPins: true, showPrevOpen: false, clientMode: URL_CLIENT_MODE, split: 50,
-      draft: null, editingPin: null, composer: { author: '', role: URL_CLIENT_MODE ? 'client' : 'designer', priority: 'required', body: '' }, composerErr: {},
-      me: null, replyDraft: {}, replyErr: {}, replyMe: {}, adjusting: null, drag: null, suppressClick: false,
+      draft: null, editingPin: null, composer: { author: savedMe ? savedMe.author : '', role: URL_CLIENT_MODE ? 'client' : (savedMe ? savedMe.role : 'designer'), priority: 'required', body: '' }, composerErr: {},
+      me: savedMe ? (URL_CLIENT_MODE ? { author: savedMe.author, role: 'client' } : savedMe) : null, replyDraft: {}, replyErr: {}, replyMe: {}, adjusting: null, drag: null, suppressClick: false,
       busy: {}, saveState: 'saved', frameFocused: false, missingWarned: false
     };
   }
+  const canEditPin = p => !locked() && (!ui.clientMode || clientOwnedPins.has(p.id));
+  const hasAnyValidImage = () => allVersions().some(v => images[v] && images[v].status === 'ok');
   const defaultRole = () => ui.clientMode ? 'client' : 'designer';
   const isPanActive = () => ui.tool === 'pan' || ui.spacePan;
   const isTypingTarget = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -167,14 +223,24 @@
   const isMobile = () => mqMobile.matches;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   let toastTimer, toastFrame;
-  function announce(msg, isError) {
+  function announce(msg, isError, undoFn) {
     const t = $('#toast');
     t.textContent = '';
     t.classList.toggle('err', !!isError);
     cancelAnimationFrame(toastFrame);
-    toastFrame = requestAnimationFrame(() => { t.textContent = msg; t.classList.add('show'); });
+    toastFrame = requestAnimationFrame(() => {
+      t.textContent = '';
+      t.append(document.createTextNode(msg));
+      if (typeof undoFn === 'function') {
+        t.append(h('button', {
+          type: 'button', class: 'toast-undo',
+          onclick: () => { clearToast(); undoFn(); }
+        }, '되돌리기'));
+      }
+      t.classList.add('show');
+    });
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+    toastTimer = setTimeout(() => t.classList.remove('show'), typeof undoFn === 'function' ? 5200 : 2800);
   }
   // 모달이 열리면 표시 중이거나 표시 대기 중인 토스트를 모두 없앤다
   function clearToast() {
@@ -423,7 +489,7 @@
       const ok = images[v] && (images[v].status === 'ok' || images[v].status === 'loading');
       const ib = h('div', { class: 'imgbox', style: { left: box.l + '%', top: box.t + '%', width: box.w + '%', height: box.h + '%' } },
         ok ? h('img', { src: images[v].src, alt: imgAlt(v), draggable: 'false' }) : null);
-      const layer = h('div', { class: 'layer layer-' + v }, ib, ok ? null : frameMessage(v));
+      const layer = h('div', { class: 'layer layer-' + v + (mode === 'slider' && v === leftVer ? ' slider-top' : '') }, ib, ok ? null : frameMessage(v));
       if (mode === 'slider' && v === leftVer) { layer.style.clipPath = 'inset(0 ' + (100 - ui.split) + '% 0 0)'; frame._v1 = layer; }
       frame.append(layer);
     }
@@ -459,12 +525,14 @@
         if (!images[boxVer] || (images[boxVer].status !== 'ok' && images[boxVer].status !== 'loading')) continue;
         const box = frame._boxes[boxVer];
         const pos = ui.adjusting && ui.adjusting.id === p.id ? ui.adjusting : p;
+        const fx = pinFrameX(pos, box), fy = pinFrameY(pos, box);
+        const edgeCls = fx < 22 ? ' edge-l' : (fx > 78 ? ' edge-r' : '');
         const tipText = '#' + p.number + ' ' + p.author + ' · ' + String(p.body || '').replace(/\s+/g, ' ').trim();
         const el = h('button', {
-          type: 'button', class: 'pin ' + pinCls(p) + (isCarry ? ' prev-ver' : '') + (ui.selected === p.id ? ' sel' : ''), 'data-key': 'pin-' + p.id, 'data-pin': p.id,
+          type: 'button', class: 'pin ' + pinCls(p) + (isCarry ? ' prev-ver' : '') + (ui.selected === p.id ? ' sel' : '') + edgeCls, 'data-key': 'pin-' + p.id, 'data-pin': p.id,
           'data-ver-badge': isCarry ? C.LABEL.version[p.version] : null,
           'aria-label': pinLabel(p) + (isCarry ? ', 이전 버전 미해결 핀' : ''), 'aria-pressed': String(ui.selected === p.id),
-          style: { left: pinFrameX(pos, box) + '%', top: pinFrameY(pos, box) + '%' }
+          style: { left: fx + '%', top: fy + '%' }
         }, h('span', { 'aria-hidden': 'true' }, String(p.number)), h('em', { class: 'pin-tip', 'aria-hidden': 'true' }, tipText));
         el._pin = p;
         bindPin(el, frame, p);
@@ -540,7 +608,14 @@
     if (!images[v] || images[v].status !== 'ok') return;
     const b = frame._boxes[v];
     if (fx < b.l || fx > b.l + b.w || fy < b.t || fy > b.t + b.h) return;   // 이미지 바깥 여백은 무시
-    startDraft(v, (fx - b.l) / b.w * 100, (fy - b.t) / b.h * 100, false);
+    const nx = (fx - b.l) / b.w * 100, ny = (fy - b.t) / b.h * 100;
+    if (ui.adjusting) {
+      ui.adjusting.x = C.clampPct(nx);
+      ui.adjusting.y = C.clampPct(ny);
+      commitAdjust();
+      return;
+    }
+    startDraft(v, nx, ny, false);
   }
   function onFrameKey(e, frame, mode) {
     if (e.target !== frame) return;
@@ -565,7 +640,7 @@
 
   function bindPin(el, frame, p) {
     el.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || locked()) return;
+      if (e.button !== 0 || !canEditPin(p)) return;
       e.stopPropagation();
       ui.drag = { id: p.id, el, frame, sx: e.clientX, sy: e.clientY, x: p.x, y: p.y, moved: false, pointerId: e.pointerId };
       el.setPointerCapture(e.pointerId);
@@ -625,7 +700,9 @@
     else stage.append(buildFrame([ui.view], W, H, d, ui.view));
     const compare = ui.view === 'slider' || ui.view === 'side';
     const r1 = images[lv].w / images[lv].h, r2 = images[rv].w / images[rv].h;
-    $('#ratioNote').hidden = !(compare && Math.abs(r1 - r2) > 0.005);
+    const ratioDiff = compare && Math.abs(r1 - r2) > 0.005;
+    $('#ratioNote').hidden = !ratioDiff;
+    if ($('#ratioSwitchSide')) $('#ratioSwitchSide').hidden = ui.view !== 'slider';
     // 배율 버튼 및 실시간 배율 표기
     const mode = effectiveScaleMode();
     $('#zoomPct').textContent = Math.round(s * 100) + '%';
@@ -706,8 +783,11 @@
       return;
     }
     ui.busy.pin = true;
+    if (ui.clientMode) input.role = 'client';
     const { pin } = C.addPin(state, input);
+    if (ui.clientMode) clientOwnedPins.add(pin.id);
     ui.me = { author: pin.author, role: pin.role };
+    saveAuthor(ui.me);
     ui.composer = { author: pin.author, role: pin.role, priority: ui.composer.priority, body: '' };
     ui.draft = null; ui.composerErr = {}; ui.selected = pin.id;
     if (ui.filter === 'resolved') ui.filter = 'all';
@@ -721,23 +801,23 @@
     const d = ui.draft; if (!d || d.placing) return null;
     const err = ui.composerErr;
     const set = k => e => { ui.composer[k] = e.target.value; };
-    const radio = (name, value, label, key) => h('label', { class: 'radio' },
-      h('input', { type: 'radio', name, value, checked: ui.composer[key] === value, onchange: () => { ui.composer[key] = value; } }), label);
+    const radio = (name, value, label, key, dis) => h('label', { class: 'radio' },
+      h('input', { type: 'radio', name, value, checked: ui.composer[key] === value, disabled: !!dis, onchange: () => { ui.composer[key] = value; } }), label);
     const form = h('form', { class: 'composer', 'aria-labelledby': 'composerTitle', novalidate: true, onsubmit: submitComposer },
       h('h3', { id: 'composerTitle' }, '새 수정 핀'),
       h('p', { class: 'meta num' }, vLabel(d.version) + ' · ' + C.fmtXY(d)),
       h('div', { class: 'cf' },
         h('label', { class: 'label', for: 'cAuthor' }, '작성자 이름'),
-        h('input', { id: 'cAuthor', type: 'text', 'data-key': 'c-author', value: ui.composer.author, maxlength: '40', autocomplete: 'off', oninput: set('author'), 'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'cAuthorErr' : null }),
+        h('input', { id: 'cAuthor', type: 'text', 'data-key': 'c-author', value: ui.composer.author, placeholder: '예: 홍길동 팀장', maxlength: '40', autocomplete: 'off', oninput: set('author'), 'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'cAuthorErr' : null }),
         h('p', { class: 'field-error', id: 'cAuthorErr' }, err.author || '')),
-      h('fieldset', { class: 'cf' }, h('legend', { class: 'label' }, '역할'),
+      ui.clientMode ? null : h('fieldset', { class: 'cf' }, h('legend', { class: 'label' }, '역할'),
         h('div', { class: 'radio-row' }, radio('cRole', 'client', '클라이언트', 'role'), radio('cRole', 'designer', '디자이너', 'role'))),
       h('fieldset', { class: 'cf' }, h('legend', { class: 'label' }, '유형'),
         h('div', { class: 'radio-row' }, radio('cPri', 'required', '필수 수정', 'priority'), radio('cPri', 'suggestion', '검토 제안', 'priority'))),
       h('div', { class: 'cf' },
         h('label', { class: 'label', for: 'cBody' }, '요청 내용'),
         h('textarea', {
-          id: 'cBody', rows: '3', 'data-key': 'c-body', maxlength: '2000', value: ui.composer.body, oninput: set('body'),
+          id: 'cBody', rows: '3', 'data-key': 'c-body', maxlength: '2000', placeholder: '수정 요청 내용을 입력하세요 (Ctrl+Enter 등록)', value: ui.composer.body, oninput: set('body'),
           onkeydown: e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); } },
           'aria-invalid': err.body ? 'true' : null, 'aria-describedby': err.body ? 'cBodyErr' : null
         }),
@@ -754,7 +834,7 @@
     e.preventDefault();
     if (locked() || ui.busy['reply-' + p.id]) return;
     const author = ui.me ? ui.me.author : (ui.replyMe.author || '');
-    const role = ui.me ? ui.me.role : (ui.replyMe.role || defaultRole());
+    const role = ui.clientMode ? 'client' : (ui.me ? ui.me.role : (ui.replyMe.role || defaultRole()));
     const res = C.addReply(state, p.id, { author, role, body: ui.replyDraft[p.id] || '' });
     if (res.errors) {
       ui.replyErr[p.id] = res.errors; render();
@@ -763,13 +843,14 @@
     }
     ui.busy['reply-' + p.id] = true;
     ui.me = { author: res.reply.author, role: res.reply.role };
+    saveAuthor(ui.me);
     ui.replyDraft[p.id] = ''; ui.replyErr[p.id] = {};
     save(); render(); focusKey('reply-' + p.id);
     announce('답글을 등록했습니다.');
     setTimeout(() => { ui.busy['reply-' + p.id] = false; }, 400);
   }
   function toggleStatus(p) {
-    if (locked()) return;
+    if (!canEditPin(p)) return;
     const to = p.status === 'resolved' ? 'open' : 'resolved';
     const before = listOrder();
     C.setStatus(state, p.id, to);
@@ -786,22 +867,28 @@
     announce(to === 'resolved' ? '반영 완료로 표시했습니다.' : '핀을 다시 열었습니다.');
   }
   function askDelete(p, opener) {
-    if (locked()) return;
+    if (!canEditPin(p)) return;
     openConfirm({
       title: '핀 ' + p.number + ' 삭제', desc: '이 핀의 요청과 답글이 함께 삭제됩니다.', ok: '삭제', opener,
       onOk: () => {
         const before = listOrder(); const i = before.indexOf(p.id);
-        C.deletePin(state, p.id);
+        const delRes = C.deletePin(state, p.id);
         if (ui.selected === p.id) ui.selected = null;
         save(); render();
         const next = before[i + 1] || before[i - 1];
         focusKey(next ? 'open-' + next : 'filter-' + ui.filter);
-        announce('핀 ' + p.number + ' 삭제를 완료했습니다.');
+        announce('핀 ' + p.number + ' 삭제를 완료했습니다.', false, delRes && delRes.removed ? () => {
+          if (C.restorePin(state, delRes.removed, delRes.index)) {
+            ui.selected = delRes.removed.id;
+            save(); render();
+            announce('핀 ' + delRes.removed.number + '을 복구했습니다.');
+          }
+        } : null);
         return false; // 초점은 위에서 지정
       }
     });
   }
-  function listOrder() { return C.filterPins(C.sortPins(scopedPins()), ui.filter, ui.search).map(p => p.id); }
+  function listOrder() { return C.filterPins(C.sortPinsBy(scopedPins(), ui.sort), ui.filter, ui.search).map(p => p.id); }
   function startEditPin(p) {
     if (locked()) return;
     ui.selected = p.id;
@@ -854,6 +941,7 @@
     const open = ui.selected === p.id;
     const cls = pinCls(p);
     const ro = locked();
+    const editable = canEditPin(p);
     const compare = ui.view === 'slider' || ui.view === 'side' || (ui.view === 'v2' && ui.showPrevOpen && p.version === 'v1');
     const adj = ui.adjusting && ui.adjusting.id === p.id ? ui.adjusting : null;
     const li = h('li', { class: 'card' + (open ? ' open' : ''), id: 'card-' + p.id, 'data-pin': p.id },
@@ -861,7 +949,7 @@
         h('button', { type: 'button', class: 'badge ' + cls, 'data-key': 'badge-' + p.id, 'aria-label': '핀 ' + p.number + ' 시안에서 보기', onclick: () => selectPin(p.id, 'badge') }, String(p.number)),
         h('button', { type: 'button', class: 'card-open', 'data-key': 'open-' + p.id, 'aria-expanded': String(open), 'aria-controls': 'thread-' + p.id, onclick: () => selectPin(p.id, 'card') },
           h('span', { class: 'who' }, p.author, h('span', { class: 'role' }, C.LABEL.role[p.role]), p.editedAtKst ? h('span', { class: 'edited-tag' }, '(수정됨)') : null),
-          h('span', { class: 'body', style: { display: 'block' } }, p.body)),
+          h('span', { class: 'body', style: { display: 'block' } }, ...renderLinkified(p.body))),
         h('span', { class: 'coord num' }, C.fmtXY(adj || p))),
       h('div', { class: 'card-foot' },
         h('span', { class: 'chip ' + cls }, p.status === 'resolved' ? '반영 완료' : C.LABEL.priority[p.priority]),
@@ -869,13 +957,13 @@
         compare ? h('span', { class: 'chip-sub num' }, C.LABEL.version[p.version]) : null,
         h('span', { class: 'card-actions' },
           h('span', { class: 'chip-sub num lnk-like' }, '답글 ' + p.replies.length),
-          h('button', { type: 'button', class: 'lnk', 'data-key': 'edit-' + p.id, disabled: ro, hidden: ro, 'aria-label': '핀 ' + p.number + ' 수정', onclick: () => startEditPin(p) }, '수정'),
-          h('button', { type: 'button', class: 'lnk', 'data-key': 'toggle-' + p.id, disabled: ro, hidden: ro, 'aria-label': '핀 ' + p.number + (p.status === 'resolved' ? ' 다시 열기' : ' 반영 완료'), onclick: () => toggleStatus(p) }, p.status === 'resolved' ? '다시 열기' : '반영 완료'),
-          h('button', { type: 'button', class: 'ico-del', 'data-key': 'del-' + p.id, disabled: ro, hidden: ro, 'aria-label': '핀 ' + p.number + ' 삭제', title: '핀 삭제', onclick: e => askDelete(p, e.currentTarget) }),
+          editable ? h('button', { type: 'button', class: 'lnk', 'data-key': 'edit-' + p.id, 'aria-label': '핀 ' + p.number + ' 수정', onclick: () => startEditPin(p) }, '수정') : null,
+          editable ? h('button', { type: 'button', class: 'lnk', 'data-key': 'toggle-' + p.id, 'aria-label': '핀 ' + p.number + (p.status === 'resolved' ? ' 다시 열기' : ' 반영 완료'), onclick: () => toggleStatus(p) }, p.status === 'resolved' ? '다시 열기' : '반영 완료') : null,
+          editable ? h('button', { type: 'button', class: 'ico-del', 'data-key': 'del-' + p.id, 'aria-label': '핀 ' + p.number + ' 삭제', title: '핀 삭제', onclick: e => askDelete(p, e.currentTarget) }) : null,
           ro ? h('span', { class: 'lock-chip' }, '잠금됨') : null)));
     if (open) {
       const thread = h('div', { class: 'thread', id: 'thread-' + p.id });
-      const ep = !ro && ui.editingPin && ui.editingPin.id === p.id ? ui.editingPin : null;
+      const ep = editable && ui.editingPin && ui.editingPin.id === p.id ? ui.editingPin : null;
       if (ep) {
         const ef = h('form', { class: 'edit-pin-form', novalidate: true, onsubmit: e => submitEditPin(e, p) },
           h('div', { class: 'radio-row' },
@@ -898,27 +986,27 @@
       }
       for (const r of p.replies) {
         thread.append(h('div', { class: 'reply' },
-          h('div', { class: 'who' }, r.author, h('span', { class: 'role' }, C.LABEL.role[r.role]), h('span', { class: 'time num' }, r.createdAtKst)),
-          h('div', { class: 'body' }, r.body)));
+          h('div', { class: 'who' }, r.author, h('span', { class: 'role' }, C.LABEL.role[r.role]), h('span', { class: 'time num' }, fmtTime(r.createdAtKst, r.createdAtIso, false))),
+          h('div', { class: 'body' }, ...renderLinkified(r.body))));
       }
       if (!ro) {
         const err = ui.replyErr[p.id] || {};
         const form = h('form', { class: 'reply-form', novalidate: true, onsubmit: e => submitReply(e, p) });
         if (!ui.me) {
-          const curRole = ui.replyMe.role || defaultRole();
+          const curRole = ui.clientMode ? 'client' : (ui.replyMe.role || defaultRole());
           form.append(h('div', { class: 'reply-row' },
             h('input', { type: 'text', 'data-key': 'r-author-' + p.id, id: 'rAuthor-' + p.id, placeholder: '답글 작성자', 'aria-label': '답글 작성자', maxlength: '40', value: ui.replyMe.author || '', oninput: e => { ui.replyMe.author = e.target.value; }, 'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'rAuthorErr-' + p.id : null }),
-            h('select', { 'aria-label': '역할', class: 'role-select', onchange: e => { ui.replyMe.role = e.target.value; } },
+            ui.clientMode ? null : h('select', { 'aria-label': '역할', class: 'role-select', onchange: e => { ui.replyMe.role = e.target.value; } },
               h('option', { value: 'designer', selected: curRole === 'designer' }, '디자이너'),
               h('option', { value: 'client', selected: curRole === 'client' }, '클라이언트'))),
             h('p', { class: 'field-error', id: 'rAuthorErr-' + p.id }, err.author || ''));
         } else {
-          form.append(h('p', { class: 'chip-sub' }, '작성자 ' + ui.me.author + ' · ' + C.LABEL.role[ui.me.role] + ' ',
-            h('button', { type: 'button', class: 'lnk', onclick: () => { ui.replyMe = { author: ui.me.author, role: ui.me.role }; ui.me = null; render(); focusKey('r-author-' + p.id); } }, '작성자 변경')));
+          form.append(h('p', { class: 'chip-sub' }, '작성자 ' + ui.me.author + ' · ' + C.LABEL.role[ui.clientMode ? 'client' : ui.me.role] + ' ',
+            h('button', { type: 'button', class: 'lnk', onclick: () => { ui.replyMe = { author: ui.me.author, role: ui.me.role }; ui.me = null; saveAuthor(null); render(); focusKey('r-author-' + p.id); } }, '작성자 변경')));
         }
         form.append(h('div', { class: 'reply-row' },
           h('textarea', {
-            rows: '1', 'data-key': 'reply-' + p.id, placeholder: '답글을 남기세요 (Ctrl+Enter 등록)', 'aria-label': '핀 ' + p.number + ' 답글 내용', maxlength: '2000',
+            rows: '2', 'data-key': 'reply-' + p.id, placeholder: '답글을 남기세요 (Ctrl+Enter 등록)', 'aria-label': '핀 ' + p.number + ' 답글 내용', maxlength: '2000',
             value: ui.replyDraft[p.id] || '', oninput: e => { ui.replyDraft[p.id] = e.target.value; },
             onkeydown: e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); } },
             'aria-invalid': err.body ? 'true' : null, 'aria-describedby': err.body ? 'rErr-' + p.id : null
@@ -926,9 +1014,11 @@
           h('button', { type: 'submit', class: 'btn btn-outline btn-sm', 'data-key': 'reply-submit-' + p.id }, '답글 등록')),
           h('p', { class: 'field-error', id: 'rErr-' + p.id }, err.body || ''));
         thread.append(form);
-        const adjBtn = h('button', { type: 'button', class: 'lnk adjust', 'data-key': 'adjust-' + p.id, onclick: () => startAdjust(p), 'aria-describedby': 'adjHelp-' + p.id }, adj ? '위치 조정 중 · Enter 저장' : '핀 위치 조정');
-        adjBtn.addEventListener('keydown', e => adjustKey(e, p));
-        thread.append(h('div', null, adjBtn, h('span', { class: 'chip-sub', id: 'adjHelp-' + p.id }, adj ? ' 화살표 1%p, Shift+화살표 5%p 이동 · Esc 취소' : '')));
+        if (editable) {
+          const adjBtn = h('button', { type: 'button', class: 'lnk adjust', 'data-key': 'adjust-' + p.id, onclick: () => startAdjust(p), 'aria-describedby': 'adjHelp-' + p.id }, adj ? '위치 조정 중 · Enter 저장' : '핀 위치 조정');
+          adjBtn.addEventListener('keydown', e => adjustKey(e, p));
+          thread.append(h('div', null, adjBtn, h('span', { class: 'chip-sub', id: 'adjHelp-' + p.id }, adj ? ' 클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소' : '')));
+        }
       }
       li.append(thread);
     }
@@ -953,18 +1043,20 @@
       b.setAttribute('aria-pressed', String(on)); b.tabIndex = on ? 0 : -1; b.dataset.key = 'filter-' + b.dataset.filter;
     }
     if ($('#pinSearch').value !== ui.search) $('#pinSearch').value = ui.search;
+    if ($('#pinSort') && $('#pinSort').value !== ui.sort) $('#pinSort').value = ui.sort;
     $('#pinSearchClear').hidden = !ui.search;
     const ch = $('#composerHost'); ch.textContent = '';
     const comp = composerEl(); if (comp) ch.append(comp);
     const list = $('#pinList'); list.textContent = '';
-    const items = C.filterPins(C.sortPins(scope), ui.filter, ui.search);
+    const items = C.filterPins(C.sortPinsBy(scope, ui.sort), ui.filter, ui.search);
     for (const p of items) list.append(cardEl(p));
     const empty = $('#emptyState'); empty.textContent = '';
     if (!items.length) {
       empty.hidden = false;
       if (!scope.length) {
         empty.append(h('p', null, '등록된 피드백이 없습니다.'));
-        if (!locked()) empty.append(h('p', null, isMobile() ? '시안을 탭해 첫 핀을 남기세요.' : '시안을 클릭해 첫 핀을 남기세요.'));
+        const curHasImg = C.isVersionId(ui.view) ? (images[ui.view] && images[ui.view].status === 'ok') : hasAnyValidImage();
+        if (!locked()) empty.append(h('p', null, !curHasImg ? '먼저 시안을 올리면 핀 피드백을 남길 수 있습니다.' : (isMobile() ? '시안을 탭해 첫 핀을 남기세요.' : '시안을 클릭해 첫 핀을 남기세요.')));
       } else {
         const msg = ui.search.trim()
           ? '"' + ui.search.trim() + '"에 일치하는 피드백이 없습니다.'
@@ -1018,7 +1110,10 @@
       fill($('#cmpLeft'), ui.cmpA);
       fill($('#cmpRight'), ui.cmpB);
     }
+    const canApprove = hasAnyValidImage();
     $('#approveBtn').hidden = lk;
+    $('#approveBtn').disabled = !canApprove;
+    $('#approveBtn').title = canApprove ? '' : '먼저 시안을 올려야 승인할 수 있습니다.';
     $('#printBtn').hidden = !lk;
     $('#approvedBadge').hidden = !lk;
     $('#approvedBadge').textContent = lk ? '최종 승인 완료 (' + vLabel(a.version) + ')' : '';
@@ -1034,12 +1129,14 @@
     };
     let info;
     if (C.isVersionId(ui.view)) info = metaFor(ui.view);
-    else info = metaFor(ui.cmpA) === metaFor(ui.cmpB) ? metaFor(ui.cmpB) : vLabel(ui.cmpA) + ' ' + metaFor(ui.cmpA) + ' / ' + vLabel(ui.cmpB) + ' ' + metaFor(ui.cmpB);
+    else info = metaFor(ui.cmpA) === metaFor(ui.cmpB) ? metaFor(ui.cmpB) : vLabel(ui.cmpA) + ' · ' + metaFor(ui.cmpA) + ' / ' + vLabel(ui.cmpB) + ' · ' + metaFor(ui.cmpB);
     $('#metaInfo').textContent = info;
     $('#metaHint').textContent = lk ? '최종 승인 완료 (' + vLabel(a.version) + ') · 읽기 전용'
       : (allSample ? '가상 예시 시안 · ' : '') + '시안을 탭해 수정 핀을 남기세요';
     document.body.classList.toggle('is-locked', lk);
     document.body.classList.toggle('client-mode', !!ui.clientMode);
+    document.body.classList.toggle('url-client-mode', URL_CLIENT_MODE);
+    if ($('#clientFixedBadge')) $('#clientFixedBadge').hidden = !(URL_CLIENT_MODE && ui.clientMode);
     const cmBtn = $('#clientModeBtn');
     if (cmBtn) {
       cmBtn.setAttribute('aria-pressed', String(!!ui.clientMode));
@@ -1051,10 +1148,11 @@
     const t = $('#toolHint');
     let msg;
     if (locked()) msg = '승인 완료 · 읽기 전용';
+    else if (ui.adjusting) msg = '이동할 위치를 클릭하거나 방향키로 조정하세요 (Enter 저장 · Esc 취소)';
     else if (isPanActive()) msg = '드래그해 시안을 이동하세요 (P 핀 모드)';
     else if (ui.draft && ui.draft.placing) msg = '화살표로 위치를 옮기고 Enter로 작성합니다.';
     else if (ui.frameFocused) msg = 'Enter 키로 핀 위치를 선택할 수 있습니다.';
-    else msg = isMobile() ? '시안을 탭해 수정 핀을 남기세요' : '클릭해 핀 등록 · Space+드래그 이동';
+    else msg = isMobile() ? '시안을 탭해 수정 핀을 남기세요' : '클릭해 핀 등록 · 핀 드래그 이동 · Space+드래그 이동';
     t.textContent = msg;
     t.classList.toggle('locked', locked());
     $('#togglePins').textContent = ui.showPins ? '핀 숨기기' : '핀 보기';
@@ -1150,18 +1248,49 @@
     $('#confirmTitle').textContent = cfg.title;
     $('#confirmDesc').textContent = cfg.desc;
     $('#confirmOk').textContent = cfg.ok;
-    openModal('confirmModal', cfg.opener, '#confirmCancel');
+    const rw = $('#confirmReasonWrap'), ri = $('#confirmReason');
+    if (rw && ri) {
+      rw.hidden = !cfg.withReason;
+      ri.value = '';
+    }
+    openModal('confirmModal', cfg.opener, cfg.withReason ? '#confirmReason' : '#confirmCancel');
   }
   $('#confirmOk').addEventListener('click', () => {
     const cfg = confirmCfg; if (!cfg) return;
+    const reason = $('#confirmReason') ? $('#confirmReason').value : '';
     confirmCfg = null;
     closeModal('confirmModal', false);
-    const r = cfg.onOk();
+    const r = cfg.onOk(reason);
     if (r !== false && cfg.opener && document.contains(cfg.opener) && cfg.opener.offsetParent !== null && !cfg.opener.disabled) cfg.opener.focus();
   });
 
-  // ---------- 요금 ----------
+  // ---------- 요금 · 링크 공유 · 단축키 ----------
   $('#pricingBtn').addEventListener('click', e => openModal('pricingModal', e.currentTarget));
+  if ($('#shareBtn')) {
+    $('#shareBtn').addEventListener('click', e => {
+      const url = location.origin + '/demo?lang=' + DEMO_LANG + '&mode=client';
+      if ($('#shareLinkInput')) $('#shareLinkInput').value = url;
+      openModal('shareModal', e.currentTarget, '#shareCopyLinkBtn');
+    });
+  }
+  if ($('#shareCopyLinkBtn')) {
+    $('#shareCopyLinkBtn').addEventListener('click', () => {
+      const url = $('#shareLinkInput') ? $('#shareLinkInput').value : (location.origin + '/demo?lang=' + DEMO_LANG + '&mode=client');
+      copyText(url).then(() => { closeModal('shareModal'); announce('클라이언트 미리보기 링크를 복사했습니다.'); });
+    });
+  }
+  if ($('#shareOpenClientBtn')) {
+    $('#shareOpenClientBtn').addEventListener('click', () => {
+      closeModal('shareModal');
+      if (!ui.clientMode) $('#clientModeBtn').click();
+    });
+  }
+  if ($('#shortcutsBtn')) {
+    $('#shortcutsBtn').addEventListener('click', e => openModal('shortcutsModal', e.currentTarget));
+  }
+  if ($('#ratioSwitchSide')) {
+    $('#ratioSwitchSide').addEventListener('click', () => setView('side'));
+  }
 
   // ---------- 프로젝트 관리 및 정보 편집 ----------
   let projectTab = 'info';
@@ -1176,7 +1305,7 @@
     else {
       const keys = allVersions();
       const nonEmpty = keys.filter(v => !versionIsEmpty(v));
-      ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : keys[keys.length - 1];
+      ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : keys[0];
     }
     ensureComparePair();
     for (const v of allVersions()) {
@@ -1205,7 +1334,7 @@
     $('#pjAgency').value = state.project.agency || '';
     $('#pjV1Label').value = vLabel('v1');
     $('#pjV2Label').value = vLabel('v2');
-    $('#pjMetaId').textContent = '프로젝트 ID · ' + state.project.id + (state.project.updatedAtKst ? ' · 최근 수정 ' + state.project.updatedAtKst : '');
+    $('#pjMetaId').textContent = '프로젝트 ID · ' + state.project.id + (state.project.updatedAtKst ? ' · 최근 수정 ' + fmtTime(state.project.updatedAtKst, state.project.updatedAtIso, false) : '');
     setFieldError($('#pjName'), $('#pjNameErr'), '');
     for (const el of [$('#pjName'), $('#pjClient'), $('#pjAgency'), $('#pjV1Label'), $('#pjV2Label'), $('#projectInfoSave')]) {
       el.disabled = lk;
@@ -1234,7 +1363,7 @@
           h('div', { class: 'pitem-stats num' },
             h('span', null, '핀 ' + p.pins.length + '건'),
             openReq ? h('span', { class: 'c-red' }, '필수 미해결 ' + openReq + '건') : null,
-            p.project.updatedAtKst ? h('span', null, p.project.updatedAtKst) : null)),
+            p.project.updatedAtKst ? h('span', null, fmtTime(p.project.updatedAtKst, p.project.updatedAtIso, false)) : null)),
         h('div', { class: 'pitem-actions' },
           isCur
             ? h('span', { class: 'pchip current' }, '현재 작업 중')
@@ -1410,7 +1539,10 @@
         : versionIsEmpty(v)
           ? '현재 · 등록된 시안 없음'
           : '현재 · ' + state.versions[v].fileName + (state.project.isSynthetic && versionIsSample(v) ? ' (가상 예시 시안)' : '');
+      const previewSrc = pending[v] ? pending[v].url : (images[v] && images[v].status === 'ok' ? images[v].src : null);
+      const canRemove = v !== 'v1' && v !== 'v2' && !pending[v] && versionIsEmpty(v) && !state.pins.some(p => p.version === v);
       const drop = h('div', { class: 'drop', 'data-drop': v },
+        previewSrc ? h('img', { class: 'drop-preview', src: previewSrc, alt: '' }) : null,
         h('p', { class: pending[v] ? 'slot-file pending' : 'slot-file', 'data-file': v }, fileText),
         h('p', { class: 'drop-guide' }, '파일을 여기에 놓거나 선택하세요.'),
         h('label', { class: 'btn btn-outline btn-sm file-btn' }, '파일 선택', inp));
@@ -1418,7 +1550,20 @@
       drop.addEventListener('dragleave', () => drop.classList.remove('over'));
       drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); handleFiles(v, e.dataTransfer.files); });
       host.append(h('div', { class: 'slot', 'data-slot': v },
-        h('p', { class: 'slot-label', id: 'slotLabel-' + v }, vLabel(v)),
+        h('div', { class: 'slot-head' },
+          h('p', { class: 'slot-label', id: 'slotLabel-' + v }, vLabel(v)),
+          canRemove ? h('button', {
+            type: 'button', class: 'slot-rm', title: '슬롯 제거',
+            onclick: () => {
+              const lbl = vLabel(v);
+              if (C.removeVersion(state, v)) {
+                delete images[v];
+                ensureComparePair();
+                persistNow(); renderUploadSlots(); renderHeader();
+                announce(lbl + ' 빈 슬롯을 제거했습니다.');
+              }
+            }
+          }, '×') : null),
         drop,
         h('p', { class: 'field-error', id: 'slotErr-' + v, role: 'alert' }, slotErrors[v] || '')));
     }
@@ -1436,10 +1581,31 @@
     const vid = res.version.id;
     images[vid] = { status: 'empty', src: null, w: 864, h: 1152 };
     ui.cmpB = vid;
+    // 새 버전 추가 시 기존 핀 유지가 안전하다
+    const keepRadio = document.querySelector('input[name="upPinMode"][value="keep"]');
+    if (keepRadio) { keepRadio.checked = true; updateUploadPinNote(); }
     persistNow();
     renderUploadSlots();
     renderHeader();
     announce(res.version.label + ' 슬롯을 추가했습니다. 시안 파일을 올려 주세요.');
+  });
+  document.addEventListener('paste', e => {
+    if ($('#uploadModal').hidden || locked()) return;
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (const item of items) {
+      if (item.kind === 'file' && /^image\/(png|jpeg|webp)$/i.test(item.type)) {
+        const blob = item.getAsFile();
+        if (!blob) continue;
+        e.preventDefault();
+        const ext = item.type.includes('png') ? 'png' : item.type.includes('webp') ? 'webp' : 'jpg';
+        const file = new File([blob], 'pasted-design.' + ext, { type: item.type });
+        const keys = allVersions();
+        const target = keys.find(v => !pending[v] && versionIsEmpty(v)) || keys[keys.length - 1];
+        handleFiles(target, [file]);
+        announce('클립보드 이미지를 ' + vLabel(target) + ' 슬롯에 넣었습니다.');
+        return;
+      }
+    }
   });
   function handleFiles(v, files) {
     setSlotError(v, '');
@@ -1526,9 +1692,18 @@
     const checked = document.querySelector('input[name="apVersion"]:checked');
     const v = checked ? checked.value : 'v2';
     const im = images[v];
-    $('#apThumb').src = im && im.status === 'ok' ? im.src : '';
-    $('#apThumb').alt = imgAlt(v);
+    const hasImg = !!(im && im.status === 'ok' && im.src);
+    $('#apThumb').hidden = !hasImg;
+    if (hasImg) { $('#apThumb').src = im.src; $('#apThumb').alt = imgAlt(v); }
+    else { $('#apThumb').removeAttribute('src'); $('#apThumb').alt = ''; }
+    if ($('#apThumbEmpty')) $('#apThumbEmpty').hidden = hasImg;
     $('#apThumbLabel').textContent = vLabel(v) + (state.versions[v] && state.versions[v].fileName ? ' · ' + state.versions[v].fileName : ' · 시안 미등록');
+    const openReq = C.openRequiredCount(state);
+    if ($('#apAgreeLabel')) {
+      $('#apAgreeLabel').textContent = openReq
+        ? '미해결 필수 수정 ' + openReq + '건을 인지한 상태로 현 버전을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.'
+        : '선택한 버전(' + vLabel(v) + ')을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.';
+    }
   }
   function setFieldError(input, errEl, msg) {
     errEl.textContent = msg || '';
@@ -1536,21 +1711,27 @@
   }
   $('#approveBtn').addEventListener('click', e => {
     if (locked()) return;
+    if (!hasAnyValidImage()) { announce('먼저 시안을 올려야 승인할 수 있습니다.', true); return; }
     const n = C.openRequiredCount(state);
     $('#approveWarn').hidden = !n;
     $('#approveWarn').textContent = n ? '미해결 필수 수정 ' + n + '건이 남아 있습니다. 확인 후 승인해 주세요.' : '';
     const keys = allVersions();
     const okKeys = keys.filter(v => images[v] && images[v].status === 'ok');
-    const defVer = okKeys.length ? okKeys[okKeys.length - 1] : keys[keys.length - 1];
+    const defVer = okKeys.length ? okKeys[okKeys.length - 1] : keys[0];
     const radioBox = $('#apVersionRadios');
     radioBox.textContent = '';
     for (const v of keys.slice().reverse()) {
+      const ok = !!(images[v] && images[v].status === 'ok');
       radioBox.append(h('label', { class: 'radio' },
-        h('input', { type: 'radio', name: 'apVersion', value: v, checked: v === defVer, onchange: updateApproveThumb }),
+        h('input', { type: 'radio', name: 'apVersion', value: v, checked: v === defVer, disabled: !ok, onchange: updateApproveThumb }),
         h('span', { id: 'apRadioLabel-' + v }, vLabel(v))));
     }
-    $('#apName').value = ''; $('#apOrg').value = ''; $('#apNote').value = '';
+    $('#apName').value = (ui.me && ui.me.author) ? ui.me.author : '';
+    if ($('#apEmail')) $('#apEmail').value = '';
+    $('#apOrg').value = ''; $('#apNote').value = '';
+    if ($('#apAgree')) $('#apAgree').checked = false;
     setFieldError($('#apName'), $('#apNameErr'), '');
+    if ($('#apAgreeErr')) $('#apAgreeErr').textContent = '';
     $('#apFormErr').textContent = '';
     $('#approveConfirm').disabled = false; $('#approveConfirm').textContent = '최종 승인 확정';
     updateApproveThumb();
@@ -1558,19 +1739,28 @@
   });
   for (const r of $$('input[name="apVersion"]')) r.addEventListener('change', updateApproveThumb);
   $('#apName').addEventListener('input', () => { if (!C.isBlank($('#apName').value)) setFieldError($('#apName'), $('#apNameErr'), ''); });
-  $('#approveModal form, #approveModal .modal').addEventListener('submit', e => {
+  if ($('#apAgree')) $('#apAgree').addEventListener('change', () => { if ($('#apAgree').checked && $('#apAgreeErr')) $('#apAgreeErr').textContent = ''; });
+  $('#approveModal form, #approveModal .modal').addEventListener('submit', async e => {
     e.preventDefault();
     if (ui.busy.approve || locked()) return;
-    const version = document.querySelector('input[name="apVersion"]:checked').value;
+    const checkedRadio = document.querySelector('input[name="apVersion"]:checked');
+    const version = checkedRadio ? checkedRadio.value : 'v2';
     $('#apFormErr').textContent = '';
-    if (images[version].status !== 'ok') { $('#apFormErr').textContent = '승인할 시안 이미지를 먼저 열어 주세요.'; return; }
-    const input = { version, name: $('#apName').value, org: $('#apOrg').value, note: $('#apNote').value };
+    if (!images[version] || images[version].status !== 'ok') { $('#apFormErr').textContent = '승인할 시안 이미지를 먼저 올려 주세요.'; return; }
+    const input = { version, name: $('#apName').value, org: $('#apOrg').value, email: $('#apEmail') ? $('#apEmail').value : '', note: $('#apNote').value };
     if (C.isBlank(input.name)) { setFieldError($('#apName'), $('#apNameErr'), C.MSG.approverEmpty); $('#apName').focus(); return; }
     setFieldError($('#apName'), $('#apNameErr'), '');
+    if ($('#apAgree') && !$('#apAgree').checked) {
+      if ($('#apAgreeErr')) $('#apAgreeErr').textContent = '최종 확정 동의 체크박스를 선택해 주세요.';
+      $('#apAgree').focus();
+      return;
+    }
+    if ($('#apAgreeErr')) $('#apAgreeErr').textContent = '';
     ui.busy.approve = true;
     const btn = $('#approveConfirm'); btn.disabled = true; btn.textContent = '승인 기록 중…';
+    const sha256 = await computeSha256(images[version].src);
     const prev = state.approval;
-    const res = C.approve(state, input, new Date());
+    const res = C.approve(state, Object.assign({}, input, { sha256 }), new Date());
     clearTimeout(saveTimer);
     if (res.errors || !persistNow()) {
       state.approval = prev;
@@ -1583,13 +1773,15 @@
     closeModal('approveModal', false);
     render();
     $('#printBtn').focus();
-    announce('최종 승인 완료 (' + vLabel(version) + ') · ' + res.approval.approvedAtKst);
+    announce('최종 승인 완료 (' + vLabel(version) + ') · ' + fmtTime(res.approval.approvedAtKst, res.approval.approvedAtIso, true));
     ui.busy.approve = false;
   });
   $('#unlockBtn').addEventListener('click', e => {
     openConfirm({
-      title: '승인 잠금을 해제할까요?', desc: '현재 승인이 해제됩니다. 시안을 수정한 뒤 다시 승인해 주세요.', ok: '잠금 해제', opener: e.currentTarget,
-      onOk: () => { C.unlock(state); save(); render(); $('#approveBtn').focus(); announce('승인 잠금을 해제했습니다.'); return false; }
+      title: '승인 잠금을 해제할까요?',
+      desc: '현재 승인이 해제되며, 해제 사유는 승인 감사 이력에 영구 기록됩니다.',
+      ok: '잠금 해제', withReason: true, opener: e.currentTarget,
+      onOk: reason => { C.unlock(state, reason, new Date()); save(); render(); $('#approveBtn').focus(); announce('승인 잠금을 해제했습니다.'); return false; }
     });
   });
 
@@ -1603,10 +1795,11 @@
     if (!locked()) return;
     const dash = s => (s && String(s).trim()) ? s : '—';
     const synthetic = state.project.isSynthetic && a.asset && a.asset.source === 'sample';
+    const apTime = fmtTime(a.approvedAtKst, a.approvedAtIso, true);
     const rows = a.snapshot.map(p => h('tr', null,
       h('td', { class: 'num' }, String(p.number)), h('td', null, C.LABEL.version[p.version]), h('td', null, C.LABEL.priority[p.priority]),
       h('td', null, C.LABEL.status[p.status]), h('td', { class: 'num' }, C.fmtPct(p.x) + ', ' + C.fmtPct(p.y)),
-      h('td', null, p.author + ' (' + C.LABEL.role[p.role] + ')\n' + p.body),
+      h('td', null, p.author + ' (' + C.LABEL.role[p.role] + ') · ' + fmtTime(p.createdAtKst, p.createdAtIso, false) + '\n' + p.body),
       h('td', null, p.replies.length ? p.replies.map(r => r.author + ' (' + C.LABEL.role[r.role] + '): ' + r.body).join('\n') : '—')));
     const overlayPins = a.snapshot.filter(p => p.version === a.version);
     const thumbContent = ok
@@ -1617,29 +1810,41 @@
             style: { left: p.x + '%', top: p.y + '%' }
           }, String(p.number))))
       : h('p', null, '승인 시안 이미지를 열 수 없습니다.');
+    const dlItems = [
+      h('dt', null, '클라이언트'), h('dd', null, dash(state.project.client)),
+      h('dt', null, '에이전시'), h('dd', null, dash(state.project.agency)),
+      h('dt', null, '승인 버전'), h('dd', null, vLabel(a.version) + ' (' + a.asset.fileName + ', ' + a.asset.width + ' × ' + a.asset.height + ' px)'),
+      h('dt', null, '승인자'), h('dd', null, a.approverName + (a.approverOrg ? ' · ' + a.approverOrg : '') + (a.approverEmail ? ' <' + a.approverEmail + '>' : '')),
+      h('dt', null, '승인 시각'), h('dd', null, apTime),
+      h('dt', null, '승인 메모'), h('dd', null, dash(a.note)),
+      h('dt', null, '미해결 필수'), h('dd', null, '승인 당시 ' + a.openRequiredAtApproval + '건'),
+      h('dt', null, '승인 ID'), h('dd', null, a.id + (a.asset && a.asset.sha256 ? ' · SHA-256 ' + a.asset.sha256.slice(0, 16) : ''))
+    ];
+    const hist = Array.isArray(state.approvalHistory) ? state.approvalHistory : [];
+    const auditEl = hist.length > 1
+      ? h('div', { class: 'ps-audit' },
+          h('strong', null, '승인·잠금해제 이력 (' + hist.length + '건)'),
+          h('ul', null, hist.map(ev => h('li', { class: 'num' },
+            (ev.type === 'unlocked' ? '[UNLOCK] ' + ev.previousId : '[APPROVED] ' + ev.id) + ' · ' + fmtTime(ev.atKst, ev.atIso, true) + (ev.reason ? ' · ' + ev.reason : '')))))
+      : null;
     sheet.append(
       h('h1', null, '최종 시안 승인서'),
       h('p', { class: 'ps-sub' }, state.project.name),
-      h('p', { class: 'ps-tags' }, synthetic ? h('span', { class: 'ps-syn' }, '가상 예시 시안') : null, h('span', { class: 'ps-note' }, '시안체크 · 체험판 (결제·시안 외부 전송 없음)')),
+      h('p', { class: 'ps-tags' }, synthetic ? h('span', { class: 'ps-syn' }, '가상 예시 시안') : null, h('span', { class: 'ps-note' }, '시안체크 · 로컬 브라우저 체험 (시안 외부 전송 없음)')),
       h('div', { class: 'ps-grid' },
-        h('dl', null,
-          h('dt', null, '클라이언트'), h('dd', null, dash(state.project.client)),
-          h('dt', null, '에이전시'), h('dd', null, dash(state.project.agency)),
-          h('dt', null, '승인 버전'), h('dd', null, vLabel(a.version) + ' (' + a.asset.fileName + ', ' + a.asset.width + ' × ' + a.asset.height + ' px)'),
-          h('dt', null, '승인자'), h('dd', null, a.approverName),
-          h('dt', null, '소속/직함'), h('dd', null, dash(a.approverOrg)),
-          h('dt', null, '승인 시각'), h('dd', null, a.approvedAtKst),
-          h('dt', null, '승인 메모'), h('dd', null, dash(a.note)),
-          h('dt', null, '미해결 필수'), h('dd', null, '승인 당시 ' + a.openRequiredAtApproval + '건'),
-          h('dt', null, '승인 ID'), h('dd', null, a.id)),
+        h('dl', null, ...dlItems),
         h('div', { class: 'ps-thumb' }, thumbContent, h('p', null, vLabel(a.version) + (overlayPins.length ? ' · 핀 ' + overlayPins.length + '건 위치 표시' : '')))),
       h('h2', null, '수정 내역 (' + a.snapshot.length + '건)'),
       a.snapshot.length
         ? h('table', null, h('thead', null, h('tr', null, ['핀 번호', '버전', '유형', '상태', '좌표 (%)', '요청 내용', '답글'].map(t => h('th', null, t)))), h('tbody', null, rows))
         : h('p', null, '수정 내역이 없습니다.'),
+      auditEl,
       h('div', { class: 'ps-footer' },
         h('p', null, '본 최종 시안 승인서에 기재된 버전과 수정 내역을 기준으로 디자인을 확정합니다. 승인 확정 이후 발생하는 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됩니다.'),
-        h('p', { class: 'ps-sign num' }, '승인자 확인: ' + a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') + ' · 승인 시각: ' + a.approvedAtKst + ' · 승인 ID: ' + a.id)));
+        h('p', { class: 'ps-sign num' },
+          '승인자 확인: ' + a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') + ' · ',
+          h('span', { class: 'nowrap' }, '승인 시각: ' + apTime), ' · ',
+          h('span', { class: 'nowrap' }, '승인 ID: ' + a.id))));
   }
   $('#printBtn').addEventListener('click', () => {
     const a = state.approval;
@@ -1691,7 +1896,7 @@
   // ---------- CSV / JSON ----------
   $('#csvBtn').addEventListener('click', () => {
     try {
-      const csv = C.toCSV(state.pins);
+      const csv = C.toCSV(state.pins, state, DEMO_LANG);
       download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), window.SiancheckDemo.fileName('시안체크-' + state.project.id + '-수정내역.csv'));
       announce(state.pins.length ? '수정 내역 CSV를 내려받았습니다.' : '수정 내역 0건을 내려받았습니다.');
     } catch (e) { announce('CSV를 만들지 못했습니다. 다시 시도해 주세요.', true); }
@@ -1931,6 +2136,7 @@
     else if (e.key === '-') { e.preventDefault(); setScale(currentScale() / 1.25, 'custom'); }
     else if (e.key === '0') { e.preventDefault(); setScale(null, 'auto'); }
     else if (e.key === '1') { e.preventDefault(); setScale(1, 'custom'); }
+    else if (e.key === '?') { e.preventDefault(); if ($('#shortcutsModal')) openModal('shortcutsModal', $('#shortcutsBtn')); }
   });
   document.addEventListener('keyup', e => {
     if (e.code === 'Space' && ui.spacePan) { ui.spacePan = false; renderToolbar(); }
@@ -1977,6 +2183,7 @@
   $('#cmpRight').addEventListener('change', e => { ui.cmpB = e.target.value; if (ui.cmpA === ui.cmpB) { const alt = allVersions().find(k => k !== ui.cmpB); if (alt) ui.cmpA = alt; } render(); });
   for (const b of $$('#filterGroup .ft')) b.addEventListener('click', () => { ui.filter = b.dataset.filter; render(); });
   for (const b of $$('#summary .kpi-btn')) b.addEventListener('click', () => { ui.filter = b.dataset.kpi; render(); });
+  if ($('#pinSort')) $('#pinSort').addEventListener('change', e => { ui.sort = e.target.value; renderPanel(); });
   $('#pinSearch').addEventListener('input', e => { ui.search = e.target.value; renderCanvas(); renderPanel(); });
   $('#pinSearchClear').addEventListener('click', () => { ui.search = ''; renderCanvas(); renderPanel(); $('#pinSearch').focus(); });
   rovingGroup('#versionGroup', '.seg');
@@ -1993,7 +2200,7 @@
     if (isMobile()) { put(bar, versions, null); put(bar, approve, versions); put(meta, actions, unlock); }
     else { put(bar, approve, null); put(bar, actions, approve); put(bar, versions, actions); }
     if (locked() && !isMobile()) put(meta, upload, unlock);
-    else put(actions, upload, $('#clientModeBtn'));
+    else put(actions, upload, $('#shareBtn') || $('#clientModeBtn'));
   }
   mqMobile.addEventListener('change', () => render());
   let rz;
@@ -2007,7 +2214,7 @@
   if (locked()) ui.view = state.approval.version;
   else {
     const nonEmpty = initKeys.filter(v => !versionIsEmpty(v));
-    ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : initKeys[initKeys.length - 1];
+    ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : initKeys[0];
   }
   ensureComparePair();
   for (const v of initKeys) {

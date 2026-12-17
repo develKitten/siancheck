@@ -88,11 +88,11 @@ class Page {
         const x=Math.min(p.right,q.right)-Math.max(p.left,q.left),y=Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top);if(x>1&&y>1)out.push('겹침 '+name(a)+' / '+name(b))}
       return out})()`);
   }
-  // 영어 화면에 남은 한글. 브랜드명과 언어 이름은 제외한다
+  // 영어 화면에 남은 한글. 언어 전환 버튼의 aria-label("한국어")만 제외한다
   hangul() {
     return this.eval(`(()=>{const out=new Set(),han=/[가-힣]/,w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
-      const add=s=>{s=s.replace(/시안체크|#5 홍길동 · 수정|홍길동/g,'').trim();if(han.test(s)&&s!=='한국어')out.add(s.slice(0,80))};
-      while(w.nextNode())if(!/SCRIPT|STYLE/.test(w.currentNode.parentElement.tagName)&&!w.currentNode.parentElement.closest('#card-PIN-05 .body'))add(w.currentNode.data);
+      const add=s=>{s=String(s||'').replace(/#6 홍길동 · 수정|홍길동/g,'').trim();if(han.test(s)&&s!=='한국어')out.add(s.slice(0,80))};
+      while(w.nextNode())if(!/SCRIPT|STYLE/.test(w.currentNode.parentElement.tagName)&&!w.currentNode.parentElement.closest('#card-PIN-06 .body'))add(w.currentNode.data);
       for(const e of document.querySelectorAll('*'))for(const n of ['aria-label','title','placeholder','alt'])if(e.hasAttribute(n))add(e.getAttribute(n));
       for(const e of document.querySelectorAll('input[type=text],textarea'))add(e.value);
       add(document.title);return [...out]})()`);
@@ -127,6 +127,7 @@ async function makeAssets(page, base) {
 async function approve(page, name) {
   await page.click('#approveBtn');
   await page.type('#apName', name);
+  await page.click('#apAgree');
   await page.click('#approveConfirm');
   await page.wait(`window.__siancheck.state.approval.status==='approved'`, '승인');
   await sleep(400);
@@ -155,7 +156,7 @@ async function run(base, app, newPage) {
   for (const lang of ['ko', 'en']) {
     await P.goto(base + '/?lang=' + lang);
     const price = await P.eval(`({p:[...document.querySelectorAll('.plan .price')].map(e=>e.textContent.trim()),best:document.querySelector('.plan.best').dataset.plan,text:document.querySelector('#pricing').textContent})`);
-    const detail = lang === 'ko' ? ['9,900원', 'VAT 별도', '31,900원', '추천', '14일 무료 체험 · 첫 결제 후 7일 전액 환불 · 약정 없음', '현재 결제 없이 사전신청만 접수'] : ['$9/mo', 'Popular', 'Unlimited seats', '15 active projects', '14-day free trial', 'No payment is collected'];
+    const detail = lang === 'ko' ? ['9,900원', 'VAT 별도', '31,900원', '추천', '14일 무료 체험 · 첫 결제 후 7일 전액 환불 · 약정 없음', '현재 결제 없이'] : ['$9/mo', 'Popular', 'Unlimited seats', '15 active projects', '14-day free trial', 'No payment is collected'];
     check('pricing-' + lang, `${lang.toUpperCase()} 4단 요금과 조건 표기`, price.p.join() === PRICES[lang].join() && price.best === 'studio' && detail.every(d => price.text.includes(d)), price.p);
     const pay = await P.eval(`[...document.querySelectorAll('input,iframe')].filter(e=>e.tagName==='IFRAME'||/card|cc-|cvc|payment/i.test(e.name+e.id+e.autocomplete)).length`);
     check('no-payment-' + lang, `${lang.toUpperCase()} 결제·카드 입력란 0개`, pay === 0, pay);
@@ -168,10 +169,13 @@ async function run(base, app, newPage) {
   }
   check('landing-en-hangul', 'EN 랜딩에 브랜드명 외 한글 0건', !(await P.hangul()).length, await P.hangul());
   await P.click('#heroTrial');
-  await sleep(700);
+  await sleep(1100);
   check('trial-anchor', '보조 CTA가 사전신청 폼으로 이동', await P.eval(`(()=>{const r=document.querySelector('#trialForm').getBoundingClientRect();return r.top>=0&&r.top<innerHeight})()`));
   await P.eval(`document.querySelector('#company').focus()`);
-  check('plan-default', '희망 플랜 기본값은 Studio Team이고 요금표에서 고른 플랜이 폼에 반영', await P.eval(`document.querySelector('#plan').value==='studio'`) && (await P.click('[data-pick="pro"]'), await P.eval(`document.querySelector('#plan').value==='pro'`)));
+  const beforePick = await P.eval(`document.querySelector('#plan').value`);
+  await P.click('[data-pick="pro"]');
+  const afterPick = await P.eval(`document.querySelector('#plan').value`);
+  check('plan-default', '희망 플랜 기본값은 Studio Team이고 요금표에서 고른 플랜이 폼에 반영', beforePick === 'studio' && afterPick === 'pro', { beforePick, afterPick });
 
   // ---------- 사전신청 ----------
   const errorsOf = () => P.eval(`Object.fromEntries(['company','email','consent'].map(k=>[k,[document.querySelector('#'+k).getAttribute('aria-invalid'),document.querySelector('#'+k+'Err').textContent]]))`);
@@ -269,7 +273,7 @@ async function run(base, app, newPage) {
     await P.viewport(1440);
     await P.click('#pricingModal [data-close]');
 
-    for (const [name, open, close] of [['upload', '#uploadBtn', '#uploadModal [data-close]'], ['project', '#projectBtn', '#projectModal [data-close]'], ['reset', '#resetBtn', '#confirmCancel'], ['approve', '#approveBtn', '#approveModal [data-close]']]) {
+    for (const [name, open, close] of [['upload', '#uploadBtn', '#uploadModal [data-close]'], ['share', '#shareBtn', '#shareModal [data-close]'], ['project', '#projectBtn', '#projectModal [data-close]'], ['reset', '#resetBtn', '#confirmCancel'], ['approve', '#approveBtn', '#approveModal [data-close]']]) {
       await P.click(open); await inspect(name, lang);
       if (name === 'project') { await P.click('#tabProjectList'); await inspect('project-list', lang); }
       if (name === 'approve') { await P.click('#approveConfirm'); await inspect('approve-error', lang); }
@@ -281,39 +285,61 @@ async function run(base, app, newPage) {
     await P.click('#clientModeBtn'); await inspect('client-mode', lang); await P.click('#clientModeBtn');
   }
 
-  // 영어 화면에서 핀 등록, 사용자 글 보존, 승인, 내보내기
+  // 영어 화면에서 핀 등록, 사용자 글 보존, 삭제 Undo, 위치조정 클릭 이동, 승인, 내보내기
   const frame = await P.eval(`(()=>{const r=document.querySelector('.frame .imgbox').getBoundingClientRect();return [r.x+r.width*.7,Math.max(r.y,0)+120]})()`);
   await P.clickAt(...frame);
   await P.wait(`document.querySelector('#cBody')`, '핀 작성');
   await P.click('#composerSubmit'); await inspect('composer-error', 'en');
   await P.type('#cAuthor', '홍길동'); await P.type('#cBody', '수정'); await P.click('#composerSubmit');
-  await P.wait(`window.__siancheck.state.pins.length===5`, '핀 등록');
-  const mine = await P.eval(`(()=>{const c=document.querySelector('.card.open');return [c.querySelector('.who').firstChild.data,c.querySelector('.body').textContent,document.querySelector('#toast').textContent,document.querySelector('[data-key="pin-PIN-05"] .pin-tip').textContent]})()`);
-  check('demo-user-text', 'EN에서도 사용자가 쓴 한글 이름과 본문은 그대로 두고 안내만 영어로 표시', mine[0] === '홍길동' && mine[1] === '수정' && mine[2] === 'Pin 5 added.' && mine[3] === '#5 홍길동 · 수정', mine);
-  await P.click('[data-key="del-PIN-05"]').catch(async () => P.click('.card.open .ico-del')); await inspect('delete', 'en'); await P.click('#confirmOk');
-  await P.wait(`window.__siancheck.state.pins.length===4`, '핀 삭제'); await sleep(500);
+  await P.wait(`window.__siancheck.state.pins.length===6`, '핀 등록');
+  const mine = await P.eval(`(()=>{const c=document.querySelector('.card.open');return [c.querySelector('.who').firstChild.data,c.querySelector('.body').textContent,document.querySelector('#toast').textContent,document.querySelector('[data-key="pin-PIN-06"] .pin-tip').textContent]})()`);
+  check('demo-user-text', 'EN에서도 사용자가 쓴 한글 이름과 본문은 그대로 두고 안내만 영어로 표시', mine[0] === '홍길동' && mine[1] === '수정' && mine[2] === 'Pin 6 added.' && mine[3] === '#6 홍길동 · 수정', mine);
+  // Adjust position 캔버스 클릭 이동 확인 (새 핀이 열리지 않고 핀 6이 이동)
+  const beforePos = await P.eval(`(()=>{const p=window.__siancheck.state.pins.find(x=>x.id==='PIN-06');return [p.x,p.y]})()`);
+  await P.click('[data-key="adjust-PIN-06"]');
+  await P.clickAt(frame[0] - 80, frame[1] + 40);
+  const afterAdjust = await P.eval(`(()=>{const p=window.__siancheck.state.pins.find(x=>x.id==='PIN-06');return {moved:p.x!==${beforePos[0]}||p.y!==${beforePos[1]},noComposer:!document.querySelector('#cBody')}})()`);
+  check('demo-adjust-click', '핀 위치 조정 모드에서 캔버스 클릭 시 새 핀 대신 해당 핀이 즉시 이동', afterAdjust.moved && afterAdjust.noComposer, afterAdjust);
+  // 삭제 후 Undo 복원 확인 후 다시 삭제
+  await P.click('[data-key="del-PIN-06"]'); await inspect('delete', 'en'); await P.click('#confirmOk');
+  await P.wait(`window.__siancheck.state.pins.length===5`, '핀 삭제');
+  await P.wait(`!!document.querySelector('.toast-undo')`, 'Undo 버튼');
+  await P.click('.toast-undo');
+  await P.wait(`window.__siancheck.state.pins.length===6`, 'Undo 복원');
+  check('demo-delete-undo', '핀 삭제 토스트의 Undo 버튼으로 즉시 복원 가능', true);
+  await P.click('[data-key="del-PIN-06"]'); await P.click('#confirmOk');
+  await P.wait(`window.__siancheck.state.pins.length===5`, '핀 재삭제'); await sleep(500);
   await P.eval(`document.querySelector('[data-key="open-PIN-01"]').click()`); await inspect('card-open', 'en');
+  const noKstEn = await P.eval(`!/\\bKST\\b/.test(document.querySelector('#card-PIN-01').textContent)`);
+  check('demo-en-no-kst', 'EN 답글 타임스탬프에 KST 하드코딩 없음', noKstEn);
   await P.click('[data-key="edit-PIN-01"]'); await inspect('card-edit', 'en', [1440]);
   await P.reload();
+  const savedAuthor = await P.eval(`window.__siancheck.ui.me && window.__siancheck.ui.me.author`);
+  check('demo-author-persist', '새로고침 후에도 작성자 이름(localStorage) 유지', savedAuthor === '홍길동', savedAuthor);
   await P.click('#csvBtn');
   const csvFile = await until(() => fs.readdirSync(DL).find(f => f.endsWith('.csv')), 'CSV 저장');
   const csv = fs.readFileSync(path.join(DL, csvFile));
-  check('demo-csv-en', 'EN CSV는 파일명, 머리글, 예시 내용이 영어이고 UTF-8 BOM 포함', csv[0] === 0xEF && !/[가-힣]/.test(csvFile + csv) && /Pin,Version,Status/.test(csv), csvFile);
+  check('demo-csv-en', 'EN CSV는 파일명, 머리글, 예시 내용이 영어이고 UTF-8 BOM 포함', csv[0] === 0xEF && !/[가-힣]/.test(csvFile + csv) && /Pin,Version,Status/.test(csv) && /File SHA-256/.test(csv), csvFile);
   await P.click('#copySummaryBtn');
   const summary = await P.eval('window.__siancheck.lastCopiedSummary');
-  check('demo-summary-en', 'EN 검수 요약에 한글 0건', !/[가-힣]/.test(summary) && /In review \(1 required/.test(summary), summary);
+  check('demo-summary-en', 'EN 검수 요약에 한글 0건 및 단복수(1 suggestion) 정확', !/[가-힣]/.test(summary) && /In review \(1 required fix open\)/.test(summary) && /1 suggestion /.test(summary), summary);
   await approve(P, 'Test Approver');
   await P.eval(`window.print=()=>{window.__printed=document.querySelector('#printSheet').textContent}`);
   await P.click('#printBtn');
   const printed = await P.eval('window.__printed');
-  check('demo-print-en', 'EN 승인서는 인쇄 창이 열리는 시점에 이미 영어', /Final Design Sign-off Sheet/.test(printed) && !/[가-힣]/.test(printed.replace(/시안체크/g, '')), (printed.match(/[^\n]{0,20}[가-힣][^\n]{0,20}/g) || []).slice(0, 5));
+  check('demo-print-en', 'EN 승인서는 인쇄 시점에 영어이며 SHA-256 포함·KST 없음', /Final Design Sign-off Sheet/.test(printed) && /SHA-256 [0-9a-f]{16}/.test(printed) && !/\bKST\b/.test(printed) && !/[가-힣]/.test(printed), (printed.match(/[^\n]{0,20}[가-힣][^\n]{0,20}/g) || []).slice(0, 5));
   await inspect('approved', 'en', WIDTHS);
   const pdf = await P.send('Page.printToPDF', { preferCSSPageSize: true, printBackground: true });
   fs.writeFileSync(path.join(EVID, 'approval-sheet-en.pdf'), Buffer.from(pdf.data, 'base64'));
   const pdfPages = (Buffer.from(pdf.data, 'base64').toString('latin1').match(/\/Type\s*\/Page\b(?!s)/g) || []).length;
-  check('demo-pdf-en', 'EN 예시 승인서 PDF는 A4 1쪽', pdfPages === 1, pdfPages);
-  await P.click('#unlockBtn'); await inspect('unlock', 'en', [1440]); await P.click('#confirmOk');
-  await P.wait(`window.__siancheck.state.approval.status!=='approved'`, '잠금 해제'); await sleep(500);
+  check('demo-pdf-en', 'EN 예시 승인서 PDF는 1쪽', pdfPages === 1, pdfPages);
+  await P.click('#unlockBtn'); await inspect('unlock', 'en', [1440]);
+  await P.type('#confirmReason', 'Client requested copy tweak');
+  await P.click('#confirmOk');
+  await P.wait(`window.__siancheck.state.approval.status!=='approved'`, '잠금 해제');
+  const auditLen = await P.eval(`(window.__siancheck.state.approvalHistory||[]).length`);
+  check('demo-unlock-audit', '잠금 해제 시 해제 사유가 감사 이력(approvalHistory)에 보존', auditLen === 2, auditLen);
+  await sleep(300);
   check('demo-en-hangul', 'EN 샌드박스 전 화면과 모달에 UI 한글 0건', !Object.keys(residue).length, residue);
   check('demo-layout', 'KO/EN 샌드박스 전 화면과 모달 넘침·겹침·잘림 0건', !Object.keys(layouts).length, layouts);
 

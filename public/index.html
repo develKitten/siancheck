@@ -17,31 +17,34 @@
 <a class="skip" href="#main" data-en="Skip to content">본문으로 이동</a>
 <header class="top">
   <div class="wrap top-row">
-    <a class="brand" href="/" data-keep-lang aria-label="SIANCHECK 시안체크"><span class="logo" aria-hidden="true"></span><span class="word">SIANCHECK</span><span class="word-ko">시안체크</span></a>
+    <a class="brand" href="/" data-keep-lang aria-label="SIANCHECK 시안체크" data-en-aria-label="SIANCHECK"><span class="logo" aria-hidden="true"></span><span class="word">SIANCHECK</span><span class="word-ko" data-en="">시안체크</span></a>
     <nav class="nav" aria-label="주요 메뉴" data-en-aria-label="Main">
       <a href="#features" data-en="Features">기능</a>
+      <a href="#compare" data-en="Compare">비교</a>
       <a href="#pricing" data-en="Pricing">요금</a>
-      <a href="#trial" data-en="Free trial">사전신청</a>
+      <a href="#faq" data-en="FAQ">FAQ</a>
+      <a href="#trial" data-en="Early access">사전신청</a>
     </nav>
     <div class="lang" role="group" aria-label="언어 선택" data-en-aria-label="Language">
       <button type="button" data-lang="ko" aria-label="한국어">KO</button>
       <button type="button" data-lang="en" aria-label="English">EN</button>
     </div>
-    <a class="btn btn-ink btn-sm" id="headerDemo" href="/demo" data-keep-lang data-en="Try it now">바로 체험</a>
+    <a class="btn btn-ink btn-sm" id="headerDemo" href="/demo" data-keep-lang data-en="Try Sandbox">바로 체험</a>
   </div>
 </header>
 
 <main id="main">
   <section class="hero wrap">
     <h1 data-en="Stop chasing design feedback in chat. Get client sign-off with one link.">카톡 시안 피드백 지옥, 링크 하나로 끝내세요.</h1>
-    <p class="lead" data-en="Clients pin comments directly on the design, compare V1 and V2 with a slider, and leave a final sign-off you can keep on file.">클라이언트가 시안 위에 직접 핀을 찍어 의견을 남기고, V1과 V2를 슬라이더로 비교한 뒤 최종 승인 기록까지 남깁니다.</p>
+    <p class="lead" data-en="Clients drop pixel-exact comments with no login, compare V1 to V6 with a live slider, and sign off on a printable PDF record (A4 / US Letter) with file SHA-256 hash.">클라이언트가 가입 없이 시안 위에 직접 핀을 찍어 의견을 남기고, V1~V6 수정본을 슬라이더로 비교한 뒤 파일 SHA-256 해시가 담긴 최종 승인서 PDF까지 남깁니다.</p>
     <div class="cta">
       <a class="btn btn-ink" id="heroDemo" href="/demo" data-keep-lang data-en="Try Live Sandbox">로그인 없이 바로 체험하기</a>
       <a class="btn btn-line" id="heroTrial" href="#trial" data-en="Join 14-Day Free Trial">14일 무료 체험 신청</a>
     </div>
+    <p class="hero-meta" data-en="Browser-local sandbox (your designs never leave your device) · No account or card required">체험 샌드박스는 브라우저 안에서만 동작(시안 외부 전송 없음) · 가입·카드 입력 없음</p>
     <figure class="shot">
       <img src="/assets/pins-ko.webp" data-en-src="/assets/pins-en.webp" width="1440" height="864" alt="시안 위에 번호 핀이 찍혀 있고 오른쪽에 피드백 목록이 있는 시안체크 화면" data-en-alt="SIANCHECK workspace with numbered pins on a design and the feedback list on the right">
-      <figcaption data-en="Actual product screen with a fictional sample design">실제 제품 화면 · 가상 예시 시안</figcaption>
+      <figcaption data-en="Live product workspace shown with sample artwork">실제 제품 작업 화면 · 예시 시안 기준</figcaption>
     </figure>
   </section>
 
@@ -49,88 +52,173 @@
     <div class="wrap">
       <h2 id="stepsTitle" data-en="From first draft to sign-off in three steps">시안 공유부터 승인까지 세 단계</h2>
       <ol class="steps">
-        <li><h3 data-en="Upload the design">시안 올리기</h3><p data-en="Add a PNG, JPG or WebP and send your client one link. They don’t need an account.">PNG, JPG, WebP 시안을 올리고 링크를 보냅니다. 클라이언트는 가입하지 않아도 됩니다.</p></li>
-        <li><h3 data-en="Collect pinned feedback">핀으로 의견 받기</h3><p data-en="Each request sits on an exact spot, marked as a required fix or a suggestion.">요청마다 정확한 위치가 남고, 필수 수정과 검토 제안으로 나눠 정리됩니다.</p></li>
-        <li><h3 data-en="Record the sign-off">승인 기록 남기기</h3><p data-en="The approved version, approver, time and revision log go into one A4 sign-off sheet.">승인한 버전과 승인자, 시각, 수정 내역을 A4 승인서로 정리합니다.</p></li>
+        <li><h3 data-en="Upload or paste the design">시안 올리기 · 붙여넣기</h3><p data-en="Drop a PNG, JPG, or WebP (or paste straight from Figma with Ctrl/Cmd+V) and share one no-login link.">PNG, JPG, WebP 시안을 올리거나 Ctrl+V로 붙여넣고 링크를 보냅니다. 클라이언트는 가입하지 않아도 됩니다.</p></li>
+        <li><h3 data-en="Collect pixel-exact feedback">핀으로 의견 받기</h3><p data-en="Every request stays pinned to its spot with priority (Required fix vs Suggestion), replies, and version history up to V6.">요청마다 정확한 위치가 남고, 필수 수정·검토 제안·답글·V1~V6 버전 이력으로 정리됩니다.</p></li>
+        <li><h3 data-en="Lock and export sign-off proof">승인 잠금 &amp; PDF 증빙</h3><p data-en="Clients check scope-freeze confirmation; approved version, approver, timestamp, SHA-256 file hash, and revision log print to one PDF.">클라이언트가 범위 확정 체크 후 승인하면 시안이 잠기고, 승인자·시각·SHA-256 파일 해시·수정 내역이 1쪽 승인서 PDF와 CSV로 남습니다.</p></li>
       </ol>
     </div>
   </section>
 
   <section class="wrap features" id="features" aria-labelledby="featuresTitle">
-    <h2 id="featuresTitle" data-en="What your team and clients work with">작업팀과 클라이언트가 함께 쓰는 기능</h2>
+    <h2 id="featuresTitle" data-en="Built for agencies and non-technical clients">작업팀과 비개발자 클라이언트가 함께 쓰는 기능</h2>
     <article class="feature">
       <div>
-        <h3 data-en="Feedback pinned to coordinates">좌표 핀 피드백</h3>
-        <p data-en="No more guessing which button “that one over there” means. Pins keep their position, author, replies and status.">“저기 버튼”이 어느 버튼인지 다시 묻지 않아도 됩니다. 핀마다 위치와 작성자, 답글, 처리 상태가 남습니다.</p>
-        <h3 data-en="No login for clients">비회원 무로그인 검토</h3>
-        <p data-en="Clients open the link and start commenting. There is no sign-up step to explain.">클라이언트는 링크를 열고 바로 의견을 남깁니다. 가입 방법을 따로 안내할 필요가 없습니다.</p>
+        <h3 data-en="Printable Sign-off PDF (A4 / US Letter) &amp; CSV">분쟁을 끝내는 최종 승인서 PDF와 CSV</h3>
+        <p data-en="Stop hearing “I never approved that.” Export a single-page sign-off sheet with the approved preview, SHA-256 file hash, scope-freeze disclaimer, unlock audit log, and full revision CSV.">“저번에 승인한 적 없는데요” 분쟁을 끝냅니다. 승인 버전 썸네일·파일 SHA-256 해시·범위 변경 고지·잠금 해제 이력이 담긴 1쪽 A4 승인서 PDF와 메타 포함 CSV를 보관합니다.</p>
       </div>
-      <img loading="lazy" src="/assets/feedback-ko.webp" data-en-src="/assets/feedback-en.webp" width="784" height="640" alt="필수 수정과 검토 제안으로 분류된 피드백 목록" data-en-alt="Feedback list grouped into required fixes and suggestions">
+      <img loading="lazy" src="/assets/signoff-ko.webp" data-en-src="/assets/signoff-en.webp" width="784" height="640" alt="승인 버전과 승인자, 수정 내역이 정리된 최종 시안 승인서" data-en-alt="Final design sign-off sheet with the approved version, approver and revision log">
     </article>
     <article class="feature flip">
       <div>
-        <h3 data-en="Live V1 ↔ V2 slider">V1↔V2 실시간 슬라이더 비교</h3>
-        <p data-en="Drag the handle to see exactly what changed between versions, or place them side by side.">손잡이를 움직여 두 버전에서 달라진 부분을 바로 확인합니다. 나란히 놓고 볼 수도 있습니다.</p>
+        <h3 data-en="Live V1–V6 slider &amp; side-by-side compare">V1~V6 실시간 슬라이더 &amp; 나란히 비교</h3>
+        <p data-en="Drag the handle to inspect exact changes between any two revisions, or switch to side-by-side when page heights differ. Long landing pages auto-fit width for smooth scrolling.">손잡이를 움직여 어떤 두 버전이든 달라진 부분을 바로 확인합니다. 상세페이지처럼 세로 길이가 달라져도 너비 맞춤과 나란히 비교로 깔끔하게 검수합니다.</p>
       </div>
       <img loading="lazy" src="/assets/compare-ko.webp" data-en-src="/assets/compare-en.webp" width="784" height="640" alt="하나의 시안 위에서 V1과 V2를 나눠 보여 주는 슬라이더 비교 화면" data-en-alt="Slider comparing V1 and V2 over the same design">
     </article>
     <article class="feature">
       <div>
-        <h3 data-en="A4 sign-off sheet (PDF) and CSV">A4 최종 승인서 PDF와 CSV</h3>
-        <p data-en="Print or save the sign-off sheet as a PDF, and export the full revision log as a CSV for your records.">승인서를 인쇄하거나 PDF로 저장하고, 전체 수정 내역은 CSV로 내려받아 보관합니다.</p>
+        <h3 data-en="Pixel-exact pinned comments">좌표 핀 피드백 &amp; 클라이언트 전용 뷰</h3>
+        <p data-en="No more guessing which button “that one over there” means. Every pin keeps its spot, author, replies, and status—and Client View locks designer controls so clients can’t accidentally delete records.">“저기 버튼”이 어느 버튼인지 다시 묻지 않아도 됩니다. 핀마다 위치·작성자·답글·상태가 남고, 클라이언트 보기에서는 타인 핀 삭제·관리 메뉴가 잠겨 안심하고 보낼 수 있습니다.</p>
       </div>
-      <img loading="lazy" src="/assets/signoff-ko.webp" data-en-src="/assets/signoff-en.webp" width="784" height="640" alt="승인 버전과 승인자, 수정 내역이 정리된 최종 시안 승인서" data-en-alt="Final design sign-off sheet with the approved version, approver and revision log">
+      <img loading="lazy" src="/assets/feedback-ko.webp" data-en-src="/assets/feedback-en.webp" width="784" height="640" alt="필수 수정과 검토 제안으로 분류된 피드백 목록" data-en-alt="Feedback list grouped into required fixes and suggestions">
     </article>
   </section>
 
-  <section class="band" id="pricing" aria-labelledby="pricingTitle">
+  <section class="band" id="compare" aria-labelledby="compareTitle">
     <div class="wrap">
-      <h2 id="pricingTitle" data-en="Pricing">요금</h2>
-      <p class="sub" data-en="14-day free trial · Full refund within 7 days of first payment · No lock-in">14일 무료 체험 · 첫 결제 후 7일 전액 환불 · 약정 없음</p>
-      <div class="plans">
-        <article class="plan" data-plan="free">
-          <h3 data-en="Free">스타터(무료)</h3>
-          <p class="price"><strong data-en="$0/mo">월 0원</strong></p>
-          <p class="note" data-en="Free for as long as you need">기간 제한 없이 무료</p>
-          <ul><li data-en="1 active project">활성 프로젝트 1건</li><li data-en="No-login client links">비회원 클라이언트 링크</li><li data-en="“Powered by SIANCHECK” shown">Powered by SIANCHECK 표시</li></ul>
-          <a class="btn btn-line" href="#trial" data-pick="free" data-en="Choose Free">스타터 신청</a>
-        </article>
-        <article class="plan" data-plan="solo">
-          <h3 data-en="Solo">솔로</h3>
-          <p class="price"><strong data-en="$12/mo">월 14,000원</strong></p>
-          <p class="note" data-en="$9/mo billed annually">연간 이용 시 월 9,900원 · VAT 별도</p>
-          <ul><li data-en="1 user">1인 사용</li><li data-en="5 active projects">활성 프로젝트 5건</li><li data-en="A4 sign-off PDF and CSV">A4 승인서 PDF/CSV</li></ul>
-          <a class="btn btn-line" href="#trial" data-pick="solo" data-en="Choose Solo">솔로 신청</a>
-        </article>
-        <article class="plan best" data-plan="studio">
-          <h3><span data-en="Studio Team">스튜디오 팀</span> <span class="tag" data-en="Popular">추천</span></h3>
-          <p class="price"><strong data-en="$24/mo">월 29,000원</strong></p>
-          <p class="note" data-en="Flat rate for the whole team">VAT 별도 · 포함 31,900원</p>
-          <ul><li data-en="Unlimited seats">팀원 무제한</li><li data-en="15 active projects">활성 프로젝트 15건</li><li data-en="A4 sign-off PDF and CSV">A4 승인서 PDF/CSV</li></ul>
-          <a class="btn btn-ink" href="#trial" data-pick="studio" data-en="Choose Studio Team">스튜디오 팀 신청</a>
-        </article>
-        <article class="plan" data-plan="pro">
-          <h3 data-en="Agency Pro">에이전시 프로</h3>
-          <p class="price"><strong data-en="$49/mo">월 59,000원</strong></p>
-          <p class="note" data-en="Flat rate for the whole team">VAT 별도 · 포함 64,900원</p>
-          <ul><li data-en="Unlimited seats">팀원 무제한</li><li data-en="Unlimited projects">프로젝트 무제한</li><li data-en="Your own logo">자체 로고 적용</li></ul>
-          <a class="btn btn-line" href="#trial" data-pick="pro" data-en="Choose Agency Pro">에이전시 프로 신청</a>
-        </article>
+      <h2 id="compareTitle" data-en="Why agencies switch from chat &amp; Figma comments">카톡·피그마 코멘트 대신 시안체크를 쓰는 이유</h2>
+      <p class="sub" data-en="Keep Figma for designing. Use SIANCHECK for client sign-off without login friction or scope-creep disputes.">작업은 피그마에서 하고, 비개발자 클라이언트 검수·최종 승인 증빙만 시안체크로 분리하세요.</p>
+      <div class="cmp-table-wrap">
+        <table class="cmp-table">
+          <thead>
+            <tr>
+              <th data-en="Workflow">실무 항목</th>
+              <th data-en="Chat / Email">카톡 · 이메일</th>
+              <th data-en="Figma Comments">피그마 코멘트</th>
+              <th class="col-sc" data-en="SIANCHECK">시안체크</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th data-en="Client login required">클라이언트 가입 필요</th>
+              <td data-en="Messy threads">계정 불필요 · 대화 유실</td>
+              <td data-en="Account + UI learning curve">가입 필수 · 툴 조작 어려움</td>
+              <td class="col-sc" data-en="Zero login · 1 link">비회원 1링크 즉시 검토</td>
+            </tr>
+            <tr>
+              <th data-en="V1 ↔ V2 visual diff">V1↔V2 수정 전후 비교</th>
+              <td data-en="Re-scroll old files">이전 파일 다시 찾기</td>
+              <td data-en="Manual frame switching">프레임 수동 이동</td>
+              <td class="col-sc" data-en="Live slider + side-by-side (V1–V6)">실시간 슬라이더 · 나란히 비교(V1~V6)</td>
+            </tr>
+            <tr>
+              <th data-en="Formal sign-off proof">최종 승인 · 분쟁 증빙</th>
+              <td data-en="Screenshots scattered">대화 캡처 수작업</td>
+              <td data-en="No lock or PDF record">잠금·승인서 PDF 없음</td>
+              <td class="col-sc" data-en="Scope-freeze lock + 1-page PDF + SHA-256 + CSV">범위 확정 잠금 · 1쪽 PDF · SHA-256 · CSV</td>
+            </tr>
+            <tr>
+              <th data-en="Team pricing">팀 요금 구조</th>
+              <td data-en="Hidden rework cost">무료 · 추가 수정 손실</td>
+              <td data-en="Per-seat fees">인당 과금</td>
+              <td class="col-sc" data-en="Flat $24/mo unlimited seats">팀원 무제한 월 29,000원 정액</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <p class="fine" data-en="We are only taking trial sign-ups right now. No payment is collected.">현재 결제 없이 사전신청만 접수합니다.</p>
+    </div>
+  </section>
+
+  <section class="wrap pricing-sec" id="pricing" aria-labelledby="pricingTitle">
+    <h2 id="pricingTitle" data-en="Simple flat-rate pricing">요금</h2>
+    <p class="sub" data-en="14-day free trial · Full refund within 7 days of first payment · No lock-in">14일 무료 체험 · 첫 결제 후 7일 전액 환불 · 약정 없음</p>
+    <div class="plans">
+      <article class="plan" data-plan="free">
+        <h3 data-en="Free">스타터(무료)</h3>
+        <p class="price"><strong data-en="$0/mo">월 0원</strong></p>
+        <p class="note" data-en="Free forever · No card required">기간 제한 없이 무료 · 카드 미등록</p>
+        <ul>
+          <li data-en="1 active project (archived excluded)">활성 프로젝트 1건 (승인 보관 제외)</li>
+          <li data-en="No-login client links · Up to V6">비회원 클라이언트 링크 · V1~V6</li>
+          <li data-en="“Powered by SIANCHECK” badge">Powered by SIANCHECK 표시</li>
+        </ul>
+        <a class="btn btn-line" href="#trial" data-pick="free" data-en="Choose Free">스타터 신청</a>
+      </article>
+      <article class="plan" data-plan="solo">
+        <h3 data-en="Solo">솔로</h3>
+        <p class="price"><strong data-en="$12/mo">월 14,000원</strong></p>
+        <p class="note" data-en="$9/mo billed annually · 1 user">연간 월 9,900원 · VAT 별도(포함 15,400원)</p>
+        <ul>
+          <li data-en="1 user · Branding badge removed">1인 사용 · 시안체크 배지 제거</li>
+          <li data-en="5 active projects (archived excluded)">활성 프로젝트 5건 (보관 제외)</li>
+          <li data-en="Sign-off PDF (A4/Letter) &amp; CSV">최종 승인서 PDF(A4/Letter)·CSV</li>
+        </ul>
+        <a class="btn btn-line" href="#trial" data-pick="solo" data-en="Choose Solo">솔로 신청</a>
+      </article>
+      <article class="plan best" data-plan="studio">
+        <h3><span data-en="Studio Team">스튜디오 팀</span> <span class="tag" data-en="Popular">추천</span></h3>
+        <p class="price"><strong data-en="$24/mo">월 29,000원</strong></p>
+        <p class="note" data-en="Flat rate for whole team · Badge removed">VAT 별도 · 포함 31,900원 · 세금계산서 지원 예정</p>
+        <ul>
+          <li data-en="Unlimited seats · Branding badge removed">팀원 무제한 · 시안체크 배지 제거</li>
+          <li data-en="15 active projects (archived excluded)">활성 프로젝트 15건 (승인 보관 제외)</li>
+          <li data-en="Sign-off PDF (SHA-256) &amp; CSV">최종 승인서 PDF(SHA-256)·CSV</li>
+        </ul>
+        <a class="btn btn-ink" href="#trial" data-pick="studio" data-en="Choose Studio Team">스튜디오 팀 신청</a>
+      </article>
+      <article class="plan" data-plan="pro">
+        <h3 data-en="Agency Pro">에이전시 프로</h3>
+        <p class="price"><strong data-en="$49/mo">월 59,000원</strong></p>
+        <p class="note" data-en="Flat rate for whole team · White-label">VAT 별도 · 포함 64,900원 · 세금계산서 지원 예정</p>
+        <ul>
+          <li data-en="Unlimited seats &amp; active projects">팀원·활성 프로젝트 무제한</li>
+          <li data-en="Your own logo on workspace &amp; PDF">워크스페이스·승인서 자체 로고</li>
+          <li data-en="Priority onboarding &amp; private links">전용 링크 옵션·우선 온보딩</li>
+        </ul>
+        <a class="btn btn-line" href="#trial" data-pick="pro" data-en="Choose Agency Pro">에이전시 프로 신청</a>
+      </article>
+    </div>
+    <p class="fine" data-en="We are currently onboarding studios via early-access trial sign-ups. No payment is collected.">현재 결제 없이 14일 무료 체험 사전신청만 접수합니다. 정식 전환 시에만 선택 결제할 수 있습니다.</p>
+  </section>
+
+  <section class="band" id="faq" aria-labelledby="faqTitle">
+    <div class="wrap">
+      <h2 id="faqTitle" data-en="Frequently asked questions">자주 묻는 질문</h2>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary data-en="What happens to NDA client designs in the Live Sandbox?">NDA 걸린 고객사 시안을 샌드박스에 올려도 안전한가요?</summary>
+          <p data-en="The live sandbox runs 100% locally in your browser (IndexedDB/localStorage). Uploaded PNG/JPG/WebP files are never sent to any external server. When you join the hosted 14-day trial, private client links are isolated per project.">라이브 샌드박스는 100% 브라우저 로컬(IndexedDB)에서만 동작하며, 올린 PNG/JPG/WebP 시안 파일은 외부 서버로 전혀 전송되지 않습니다. 정식 14일 무료 체험에서는 프로젝트별 비공개 클라이언트 링크가 발급됩니다.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-en="What counts as an “active project”?">요금표의 ‘활성 프로젝트 15건’ 기준이 무엇인가요?</summary>
+          <p data-en="One client deliverable (holding up to 6 versions, V1–V6) counts as 1 active project while in review. Once final sign-off is completed and archived, it no longer consumes an active slot.">현재 검수 진행 중인 시안 1건(최대 V1~V6 버전 포함)이 활성 프로젝트 1건입니다. 최종 승인이 완료되어 보관(아카이브)된 프로젝트는 활성 한도에서 제외됩니다.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-en="Does Studio Team remove the “Powered by SIANCHECK” badge?">스튜디오 팀(월 29,000원)에서도 ‘Powered by SIANCHECK’가 빠지나요?</summary>
+          <p data-en="Yes. The badge appears only on the Free tier. Both Solo and Studio Team show a clean workspace, and Agency Pro lets you add your studio’s own logo.">네. 무료(스타터) 플랜에만 표시되며, 솔로·스튜디오 팀은 깔끔한 무배지 화면을 제공합니다. 에이전시 프로에서는 스튜디오 자체 로고까지 적용할 수 있습니다.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-en="Does it handle tall landing pages and mobile review links?">세로로 긴 상세페이지와 모바일 카톡 링크에서도 잘 보이나요?</summary>
+          <p data-en="Yes. Tall designs automatically open in Fit-width mode for readable scrolling, and mismatched V1/V2 heights offer opaque slider masking plus 1-click Side-by-side comparison. Mobile views use simplified controls and touch-friendly buttons.">네. 세로로 긴 상세페이지는 자동으로 ‘너비 맞춤’으로 열려 글자가 뭉개지지 않으며, V1·V2 길이가 달라도 겹침 없는 슬라이더·나란히 비교를 지원합니다. 모바일에서도 터치하기 쉬운 버튼으로 검수할 수 있습니다.</p>
+        </details>
+        <details class="faq-item">
+          <summary data-en="When do trial invites go out, and can I delete my email anytime?">사전신청 후 언제 안내를 받나요? 원할 때 바로 삭제할 수 있나요?</summary>
+          <p data-en="We send 14-day trial onboarding invites in weekly batches with zero payment required upfront. You can permanently delete your sign-up email immediately anytime using the self-service form below.">카드 등록 없이 주간 단위로 순차 온보딩 안내 메일을 발송합니다. 마음을 바꾸셨다면 아래 ‘이미 신청한 이메일 삭제하기’에서 즉시 파기할 수 있습니다.</p>
+        </details>
+      </div>
     </div>
   </section>
 
   <section class="wrap trial" id="trial" aria-labelledby="trialTitle">
     <div class="trial-intro">
-      <h2 id="trialTitle" data-en="Join the 14-day free trial">14일 무료 체험 사전신청</h2>
-      <p data-en="Leave your details and we will email you when your trial is ready. No card required.">신청을 남겨 주시면 체험 준비가 되는 대로 이메일로 안내드립니다. 카드 정보는 받지 않습니다.</p>
-      <p data-en="Want to see it first? The sandbox works without an account.">먼저 써 보고 싶다면 로그인 없이 샌드박스를 이용할 수 있습니다.</p>
-      <a class="link" href="/demo" data-keep-lang data-en="Open the sandbox">샌드박스 열기</a>
+      <h2 id="trialTitle" data-en="Join the 14-day free trial waitlist">14일 무료 체험 사전신청</h2>
+      <p data-en="Request early access for your hosted team workspace (live client links, multi-project archiving). We invite studios in weekly batches — no card required.">비회원 실시간 공유 링크와 팀 워크스페이스가 포함된 14일 무료 체험을 신청하세요. 주간 단위로 순차 안내드리며 카드 정보는 받지 않습니다.</p>
+      <p id="trialSandboxNote" data-en="Want to test right now? Try the full browser-local sandbox with zero sign-up.">지금 바로 써 보고 싶다면 가입 없이 로컬 샌드박스에서 모든 검수 기능을 체험해 보세요.</p>
+      <a class="link" id="trialSandboxLink" href="/demo" data-keep-lang data-en="Try Live Sandbox">로그인 없이 바로 체험하기</a>
     </div>
     <form id="trialForm" novalidate>
       <div class="field">
-        <label for="company"><span data-en="Company or team name">회사/팀명</span> <em data-en="(required)">(필수)</em></label>
+        <label for="company"><span data-en="Studio or team name">회사/팀명</span> <em data-en="(required)">(필수)</em></label>
         <input id="company" name="company" type="text" maxlength="80" autocomplete="organization" required aria-describedby="companyErr">
         <p class="err" id="companyErr"></p>
       </div>
@@ -140,7 +228,7 @@
         <p class="err" id="emailErr"></p>
       </div>
       <div class="field">
-        <label for="plan" data-en="Plan you’re interested in">희망 플랜</label>
+        <label for="plan" data-en="Preferred plan">희망 플랜</label>
         <select id="plan" name="plan" aria-describedby="planErr">
           <option value="free" data-en="Free · $0/mo">스타터(무료) · 월 0원</option>
           <option value="solo" data-en="Solo · $12/mo">솔로 · 월 14,000원</option>
@@ -150,13 +238,13 @@
         <p class="err" id="planErr"></p>
       </div>
       <div class="field">
-        <label for="memo"><span data-en="Note">한 줄 메모</span> <em data-en="(optional, up to 300 characters)">(선택, 최대 300자)</em></label>
+        <label for="memo"><span data-en="Note (optional)">한 줄 메모</span> <em data-en="(up to 300 characters)">(선택, 최대 300자)</em></label>
         <input id="memo" name="memo" type="text" maxlength="300" autocomplete="off" aria-describedby="memoErr">
         <p class="err" id="memoErr"></p>
       </div>
       <div class="field consent">
-        <label class="check"><input id="consent" name="consent" type="checkbox" required aria-describedby="consentNote consentErr"><span data-en="I agree to the collection and storage of my personal information. (required)">개인정보 수집·보관에 동의합니다. (필수)</span></label>
-        <p class="consent-note" id="consentNote" data-en="We collect your company or team name, email, preferred plan, note and referral source. They are kept only to onboard you to the 14-day free trial, and deleted immediately if you don’t convert or if you ask us to. You may decline, but we can’t accept a sign-up without consent.">수집 항목은 회사/팀명, 이메일, 희망 플랜, 메모, 유입 경로입니다. 14일 무료 체험 온보딩 안내 목적으로만 보관하며 미전환 또는 삭제 요청 시 즉시 파기합니다. 동의하지 않을 수 있으며, 이 경우 사전신청은 접수되지 않습니다.</p>
+        <label class="check"><input id="consent" name="consent" type="checkbox" required aria-describedby="consentNote consentErr"><span data-en="I agree to store my details solely for trial onboarding. (required)">개인정보 수집·보관에 동의합니다. (필수)</span></label>
+        <p class="consent-note" id="consentNote" data-en="We store your studio name, email, plan, note, and referral source strictly to send your 14-day trial invite—never shared or sold, and deleted immediately if you don’t convert or request deletion below.">수집 항목은 회사/팀명, 이메일, 희망 플랜, 메모, 유입 경로입니다. 14일 무료 체험 온보딩 안내 목적으로만 보관하며 미전환 또는 삭제 요청 시 즉시 파기합니다. 동의하지 않을 수 있으며, 이 경우 사전신청은 접수되지 않습니다.</p>
         <p class="err" id="consentErr"></p>
       </div>
       <p class="form-err" id="formErr" role="alert"></p>
@@ -165,13 +253,14 @@
     <div class="done" id="trialDone" tabindex="-1" hidden>
       <h3 id="doneTitle"></h3>
       <p id="doneText"></p>
-      <a class="btn btn-line" href="/demo" data-keep-lang data-en="Try the sandbox">샌드박스 체험하기</a>
+      <p class="done-summary" id="doneSummary" hidden></p>
+      <a class="btn btn-line" href="/demo" data-keep-lang data-en="Try Live Sandbox">샌드박스 체험하기</a>
     </div>
     <details class="del-wrap" id="deleteWrap">
       <summary data-en="Delete a previous sign-up">이미 신청한 이메일 삭제하기</summary>
       <form class="del-form" id="deleteForm" novalidate>
         <input id="deleteEmail" name="email" type="email" maxlength="254" autocomplete="email" placeholder="name@studio.com">
-        <button class="btn btn-line" id="deleteSubmit" type="submit" data-en="Delete immediately">즉시 삭제</button>
+        <button class="btn btn-line btn-sm" id="deleteSubmit" type="submit" data-en="Delete immediately">즉시 삭제</button>
       </form>
       <p class="del-msg" id="deleteMsg" role="status" aria-live="polite"></p>
     </details>
@@ -180,9 +269,9 @@
 
 <footer class="foot">
   <div class="wrap foot-row">
-    <strong>SIANCHECK · 시안체크</strong>
-    <span data-en="No personal names or contacts shown">본명·개인 연락처 미노출</span>
-    <span data-en="No payment feature (sign-up stage)">결제 기능 미포함 (사전신청 단계)</span>
+    <strong id="footBrand" data-en="SIANCHECK">SIANCHECK · 시안체크</strong>
+    <span data-en="Early access · No card required">사전신청 단계 · 결제·카드 미수집</span>
+    <span data-en="Browser-local sandbox · Self-service email deletion anytime">로컬 브라우저 체험 · 신청 이메일 언제든 즉시 삭제 가능</span>
   </div>
 </footer>
 <script src="/landing.js"></script>

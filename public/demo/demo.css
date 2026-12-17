@@ -23,7 +23,7 @@
 .modal-pricing .modal-actions a { display: inline-flex; align-items: center; text-decoration: none; }
 
 @media (max-width: 760px) {
-  .demo-bar { gap: 8px; padding: 0 12px; font-size: 12px; }
+  .demo-bar { gap: 8px; padding: 0 10px; font-size: 12px; }
   .demo-more { display: none; }
   #app { height: auto; min-height: calc(100dvh - 36px); }
   .tiers { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -32,6 +32,6 @@
   .tier .price-sub { min-height: 0; margin-bottom: 8px; }
 }
 @media print { .demo-bar { display: none !important; } }
-/* 영문 승인서는 답글 열을 넓혀 예시 프로젝트가 A4 한 쪽에 들어가게 한다 */
-html[lang="en"] #printSheet td:nth-child(6) { width: 30%; }
-html[lang="en"] #printSheet dl { grid-template-columns: 32mm 1fr; }
+/* 영문 승인서는 답글 열을 넓혀 예시 프로젝트가 A4/US Letter 한 쪽에 들어가게 한다 */
+html[lang="en"] #printSheet td:nth-child(6) { width: 32%; }
+html[lang="en"] #printSheet dl { grid-template-columns: 30mm 1fr; }

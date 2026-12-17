@@ -1,4 +1,4 @@
-// 시안체크 핵심 로직 (상태 모델, 집계, 정렬, 검증, 승인 기록, CSV, 백업 검증)
+// 시안체크 핵심 로직 (상태 모델, 집계, 정렬, 검증, 승인 기록, 감사 이력, CSV, 백업 검증)
 // 브라우저(window.SiancheckCore)와 Node(require) 양쪽에서 사용한다. DOM에 의존하지 않는다.
 (function (root, factory) {
   const m = factory();
@@ -36,11 +36,31 @@
   };
 
   const pad = n => String(n).padStart(2, '0');
-  // 서울 시간(UTC+9, 일광절약제 없음) 고정 표기
+  // 서울 시간(UTC+9, 일광절약제 없음) 표기
   function kst(date, withSeconds) {
     const d = new Date((date instanceof Date ? date : new Date(date)).getTime() + 9 * 3600 * 1000);
     const base = d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
     return base + (withSeconds ? ':' + pad(d.getUTCSeconds()) : '') + ' KST';
+  }
+  function utc(date, withSeconds) {
+    const d = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(d.getTime())) return '';
+    const base = d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+    return base + (withSeconds ? ':' + pad(d.getUTCSeconds()) : '') + ' UTC';
+  }
+  function parseKstToDate(str) {
+    if (!str || typeof str !== 'string') return null;
+    if (/^\d{4}-\d{2}-\d{2}T/.test(str)) { const d = new Date(str); return Number.isNaN(d.getTime()) ? null : d; }
+    const m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s*KST$/i.exec(str.trim());
+    if (!m) return null;
+    const d = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}+09:00`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function formatTime(kstStr, isoStr, lang, withSeconds) {
+    if (lang !== 'en') return kstStr || (isoStr ? kst(isoStr, withSeconds) : '');
+    const d = (isoStr ? new Date(isoStr) : null) || parseKstToDate(kstStr);
+    if (!d || Number.isNaN(d.getTime())) return String(kstStr || '').replace(/\s*KST\b/g, ' UTC');
+    return utc(d, withSeconds);
   }
   function clampPct(v) {
     let n = Number(v);
@@ -57,7 +77,8 @@
     const s = clone(sample);
     const pins = s.pins.map(p => Object.assign({}, p, { replies: p.replies || [] }));
     const mk = (id, v) => ({
-      id, label: v.label, fileName: v.fileName, summary: v.summary || '', uploadedAtKst: v.uploadedAtKst || '',
+      id, label: v.label, fileName: v.fileName, summary: v.summary || '',
+      uploadedAtKst: v.uploadedAtKst || '', uploadedAtIso: v.uploadedAtIso || '',
       source: 'sample', src: 'assets/' + v.fileName, width: 864, height: 1152
     });
     return {
@@ -65,12 +86,13 @@
       project: {
         id: s.project.id, name: s.project.name, client: s.project.client, agency: s.project.agency,
         isSynthetic: !!s.isSynthetic, syntheticNotice: s.syntheticNotice || '',
-        updatedAtKst: s.project.updatedAtKst || ''
+        updatedAtKst: s.project.updatedAtKst || '', updatedAtIso: s.project.updatedAtIso || ''
       },
       versions: { v1: mk('v1', s.versions.v1), v2: mk('v2', s.versions.v2) },
       pins,
       nextNumber: pins.reduce((m, p) => Math.max(m, p.number), 0) + 1,
-      approval: { status: 'pending' }
+      approval: { status: 'pending' },
+      approvalHistory: []
     };
   }
 
@@ -97,7 +119,7 @@
     const v1Label = (input.v1Label || '').trim().slice(0, 24) || 'V1 초안';
     const v2Label = (input.v2Label || '').trim().slice(0, 24) || 'V2 수정본';
     const mkEmpty = (vid, label) => ({
-      id: vid, label, fileName: '', summary: '', uploadedAtKst: '',
+      id: vid, label, fileName: '', summary: '', uploadedAtKst: '', uploadedAtIso: '',
       source: 'upload', src: null, width: 864, height: 1152
     });
     return {
@@ -110,27 +132,31 @@
           agency: (input.agency || '').trim().slice(0, 60),
           isSynthetic: false,
           syntheticNotice: '',
-          updatedAtKst: kst(at, false)
+          updatedAtKst: kst(at, false),
+          updatedAtIso: at.toISOString()
         },
         versions: { v1: mkEmpty('v1', v1Label), v2: mkEmpty('v2', v2Label) },
         pins: [],
         nextNumber: 1,
-        approval: { status: 'pending' }
+        approval: { status: 'pending' },
+        approvalHistory: []
       }
     };
   }
   function promoteSyntheticProject(state, now, existingIds) {
     const oldId = state.project.id;
+    const at = now || new Date();
     if (state.project.isSynthetic) {
       state.project.isSynthetic = false;
       state.project.syntheticNotice = '';
       if (state.project.id === 'PRJ-SYN-2026-01') {
-        state.project.id = makeProjectId(now, existingIds);
+        state.project.id = makeProjectId(at, existingIds);
       }
       if (/\((가상\s*클라이언트|fictional client)\)/.test(state.project.client || '')) state.project.client = '';
       if (/\((가상\s*에이전시|fictional agency)\)/.test(state.project.agency || '')) state.project.agency = '';
     }
-    state.project.updatedAtKst = kst(now || new Date(), false);
+    state.project.updatedAtKst = kst(at, false);
+    state.project.updatedAtIso = at.toISOString();
     return { oldId, newId: state.project.id };
   }
   function updateProjectMeta(state, input, now, existingIds) {
@@ -139,6 +165,7 @@
     if (!input || isBlank(input.name)) errors.name = MSG.projectNameEmpty;
     if (Object.keys(errors).length) return { errors };
     const oldId = state.project.id;
+    const at = now || new Date();
     state.project.name = input.name.trim().slice(0, 80);
     if (input.client !== undefined) state.project.client = String(input.client || '').trim().slice(0, 60);
     if (input.agency !== undefined) state.project.agency = String(input.agency || '').trim().slice(0, 60);
@@ -147,11 +174,12 @@
     if (state.project.isSynthetic) {
       state.project.isSynthetic = false;
       state.project.syntheticNotice = '';
-      if (state.project.id === 'PRJ-SYN-2026-01') state.project.id = makeProjectId(now, existingIds);
+      if (state.project.id === 'PRJ-SYN-2026-01') state.project.id = makeProjectId(at, existingIds);
       if (/\((가상\s*클라이언트|fictional client)\)/.test(state.project.client || '')) state.project.client = '';
       if (/\((가상\s*에이전시|fictional agency)\)/.test(state.project.agency || '')) state.project.agency = '';
     }
-    state.project.updatedAtKst = kst(now || new Date(), false);
+    state.project.updatedAtKst = kst(at, false);
+    state.project.updatedAtIso = at.toISOString();
     return { project: state.project, oldId, newId: state.project.id };
   }
   function clearPins(state) {
@@ -172,6 +200,7 @@
         const unique = valid.filter(p => {
           if (seen.has(p.project.id)) return false;
           seen.add(p.project.id);
+          if (!Array.isArray(p.approvalHistory)) p.approvalHistory = [];
           return true;
         });
         const activeId = unique.some(p => p.project.id === raw.activeId) ? raw.activeId : unique[0].project.id;
@@ -179,6 +208,7 @@
       }
     }
     if (validateState(raw)) {
+      if (!Array.isArray(raw.approvalHistory)) raw.approvalHistory = [];
       return { schema: WORKSPACE_SCHEMA, activeId: raw.project.id, projects: [raw] };
     }
     return initialWorkspace(sample);
@@ -217,13 +247,22 @@
     const nextNum = Math.max(...keys.map(k => Number(k.slice(1)))) + 1;
     if (nextNum > MAX_VERSIONS) return { error: MSG.versionLimit };
     const id = 'v' + nextNum;
+    const at = now || new Date();
     const verLabel = (label || '').trim().slice(0, 24) || ('V' + nextNum + ' 수정본');
     state.versions[id] = {
-      id, label: verLabel, fileName: '', summary: '', uploadedAtKst: '',
+      id, label: verLabel, fileName: '', summary: '', uploadedAtKst: '', uploadedAtIso: '',
       source: 'upload', src: null, width: 864, height: 1152
     };
-    state.project.updatedAtKst = kst(now || new Date(), false);
+    state.project.updatedAtKst = kst(at, false);
+    state.project.updatedAtIso = at.toISOString();
     return { version: state.versions[id] };
+  }
+  function removeVersion(state, vid) {
+    if (isLocked(state)) throw new Error('locked');
+    if (!isVersionId(vid) || vid === 'v1' || vid === 'v2' || !state.versions[vid]) return false;
+    if (state.pins.some(p => p.version === vid)) return false;
+    delete state.versions[vid];
+    return true;
   }
   const pinsInScope = (pins, view, includePrevOpen, state) => {
     if (isVersionId(view)) {
@@ -258,6 +297,11 @@
   const groupRank = p => p.status === 'resolved' ? 2 : (p.priority === 'required' ? 0 : 1);
   const sortPins = pins => pins.slice().sort((a, b) => groupRank(a) - groupRank(b) || a.number - b.number);
   const byNumber = pins => pins.slice().sort((a, b) => a.number - b.number);
+  function sortPinsBy(pins, mode) {
+    if (mode === 'number') return byNumber(pins);
+    if (mode === 'newest') return pins.slice().sort((a, b) => b.number - a.number);
+    return sortPins(pins);
+  }
   function filterPins(pins, filter, query) {
     let list;
     if (filter === 'open') list = pins.filter(p => p.status !== 'resolved');
@@ -289,12 +333,13 @@
     const errors = validatePinInput(input);
     if (Object.keys(errors).length) return { errors };
     const n = state.nextNumber;
+    const at = now || new Date();
     const pin = {
       id: 'PIN-' + pad(n), number: n, x: clampPct(input.x), y: clampPct(input.y),
       version: (isVersionId(input.version) && state.versions[input.version]) ? input.version : 'v2',
       author: input.author.trim(), role: input.role === 'client' ? 'client' : 'designer',
       priority: input.priority === 'suggestion' ? 'suggestion' : 'required', status: 'open',
-      body: input.body.trim(), createdAtKst: kst(now || new Date(), false), replies: []
+      body: input.body.trim(), createdAtKst: kst(at, false), createdAtIso: at.toISOString(), replies: []
     };
     state.pins.push(pin);
     state.nextNumber = n + 1;
@@ -311,7 +356,8 @@
     const at = now || new Date();
     const reply = {
       id: 'REP-' + at.getTime().toString(36).toUpperCase() + '-' + pin.replies.length, author: input.author.trim(),
-      role: input.role === 'client' ? 'client' : 'designer', body: input.body.trim(), createdAtKst: kst(at, false)
+      role: input.role === 'client' ? 'client' : 'designer', body: input.body.trim(),
+      createdAtKst: kst(at, false), createdAtIso: at.toISOString()
     };
     pin.replies.push(reply);
     return { reply };
@@ -323,9 +369,11 @@
     const errors = {};
     if (!input || isBlank(input.body)) errors.body = MSG.bodyEmpty;
     if (Object.keys(errors).length) return { errors };
+    const at = now || new Date();
     pin.body = input.body.trim();
     if (input.priority === 'required' || input.priority === 'suggestion') pin.priority = input.priority;
-    pin.editedAtKst = kst(now || new Date(), false);
+    pin.editedAtKst = kst(at, false);
+    pin.editedAtIso = at.toISOString();
     return { pin };
   }
   function setStatus(state, pinId, status) {
@@ -337,8 +385,19 @@
   function deletePin(state, pinId) {
     if (isLocked(state)) throw new Error('locked');
     const i = state.pins.findIndex(p => p.id === pinId);
-    if (i >= 0) state.pins.splice(i, 1);
-    return i >= 0;
+    if (i >= 0) {
+      const removed = state.pins.splice(i, 1)[0];
+      return { removed, index: i };
+    }
+    return false;
+  }
+  function restorePin(state, pin, index) {
+    if (isLocked(state) || !pin) return false;
+    if (findPin(state, pin.id)) return false;
+    const at = Math.min(Math.max(0, Number(index) || 0), state.pins.length);
+    state.pins.splice(at, 0, pin);
+    if (pin.number >= state.nextNumber) state.nextNumber = pin.number + 1;
+    return true;
   }
   function movePin(state, pinId, x, y) {
     if (isLocked(state)) throw new Error('locked');
@@ -355,21 +414,40 @@
     const at = now || new Date();
     const version = (isVersionId(input.version) && state.versions[input.version]) ? input.version : 'v2';
     const v = state.versions[version];
-    state.approval = {
+    const approval = {
       status: 'approved',
       id: 'APV-' + at.getTime().toString(36).toUpperCase(),
       version,
       approverName: input.name.trim(),
       approverOrg: (input.org || '').trim(),
+      approverEmail: (input.email || '').trim().slice(0, 254),
       note: (input.note || '').trim(),
       approvedAtKst: kst(at, true),
+      approvedAtIso: at.toISOString(),
       openRequiredAtApproval: openRequiredCount(state),
-      asset: { source: v.source, fileName: v.fileName, width: v.width, height: v.height },
+      asset: { source: v.source, fileName: v.fileName, width: v.width, height: v.height, sha256: (input.sha256 || '').trim() },
       snapshot: clone(byNumber(state.pins))
     };
+    state.approval = approval;
+    if (!Array.isArray(state.approvalHistory)) state.approvalHistory = [];
+    state.approvalHistory.push({
+      type: 'approved', id: approval.id, version, approverName: approval.approverName,
+      approverOrg: approval.approverOrg, approverEmail: approval.approverEmail,
+      atKst: approval.approvedAtKst, atIso: approval.approvedAtIso, note: approval.note
+    });
     return { approval: state.approval };
   }
-  function unlock(state) {
+  function unlock(state, reason, now) {
+    const prev = state.approval;
+    const at = now || new Date();
+    if (!Array.isArray(state.approvalHistory)) state.approvalHistory = [];
+    if (prev && prev.status === 'approved') {
+      state.approvalHistory.push({
+        type: 'unlocked', previousId: prev.id, version: prev.version,
+        reason: String(reason || '').trim().slice(0, 300),
+        atKst: kst(at, true), atIso: at.toISOString()
+      });
+    }
     state.approval = { status: 'pending' };
   }
 
@@ -379,18 +457,25 @@
     if (freeText && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
-  const CSV_HEADER = ['핀번호', '버전', '상태', '유형', '작성자', '역할', 'X좌표(%)', 'Y좌표(%)', '요청내용', '답글요약', '작성시각'];
-  function toCSV(pins) {
+  const CSV_HEADER = ['핀번호', '버전', '상태', '유형', '작성자', '역할', 'X좌표(%)', 'Y좌표(%)', '요청내용', '답글요약', '작성시각', '프로젝트', '승인ID', '승인자', '승인시각', '파일SHA256'];
+  function toCSV(pins, state, lang) {
     const rows = [CSV_HEADER.join(',')];
+    const a = state && isLocked(state) ? state.approval : null;
+    const projName = state && state.project ? `${state.project.id} · ${state.project.name}` : '';
+    const apId = a ? a.id : '';
+    const apWho = a ? a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') : '';
+    const apAt = a ? formatTime(a.approvedAtKst, a.approvedAtIso, lang, true) : '';
+    const apHash = a && a.asset && a.asset.sha256 ? a.asset.sha256.slice(0, 16) : '';
     for (const p of byNumber(pins)) {
       const replies = p.replies.map(r => r.author + ' (' + LABEL.role[r.role] + '): ' + r.body).join('\n');
       rows.push([
         csvCell(p.number), csvCell(LABEL.version[p.version]), csvCell(LABEL.status[p.status]), csvCell(LABEL.priority[p.priority]),
         csvCell(p.author, true), csvCell(LABEL.role[p.role]), csvCell(fmtPct(p.x)), csvCell(fmtPct(p.y)),
-        csvCell(p.body, true), csvCell(replies, true), csvCell(p.createdAtKst)
+        csvCell(p.body, true), csvCell(replies, true), csvCell(formatTime(p.createdAtKst, p.createdAtIso, lang, false)),
+        csvCell(projName, true), csvCell(apId), csvCell(apWho, true), csvCell(apAt), csvCell(apHash)
       ].join(','));
     }
-    return '﻿' + rows.join('\r\n') + '\r\n';
+    return '\uFEFF' + rows.join('\r\n') + '\r\n';
   }
 
   function formatShareSummary(state, view, includePrevOpen) {
@@ -408,7 +493,8 @@
     lines.push('- 기준: ' + scopeTitle + ' | 전체 ' + c.total + '건 (필수 미해결 ' + c.openRequired + ' · 검토 제안 ' + c.openSuggestion + ' · 반영 완료 ' + c.resolved + ')');
     if (isLocked(state)) {
       const a = state.approval;
-      lines.push('- 승인 상태: 최종 승인 완료 (' + vLbl(a.version) + ' · ' + a.approverName + (a.approverOrg ? ' ' + a.approverOrg : '') + ' · ' + a.approvedAtKst + ' · ID ' + a.id + ')');
+      lines.push('- 승인 상태: 최종 승인 완료 (' + vLbl(a.version) + ' · ' + a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') + ' · ' + a.approvedAtKst + ' · ID ' + a.id + (a.asset && a.asset.sha256 ? ' · SHA256 ' + a.asset.sha256.slice(0, 12) : '') + ')');
+      if (a.note) lines.push('- 승인 메모: ' + String(a.note).replace(/\s+/g, ' ').trim());
     } else {
       lines.push('- 승인 상태: 검수 진행 중 (전체 미해결 필수 수정 ' + openRequiredCount(state) + '건)');
     }
@@ -465,18 +551,20 @@
     return true;
   }
   function makeBackup(state, images, now) {
+    const at = now || new Date();
     const imgs = {};
     for (const k of versionKeys(state)) imgs[k] = state.versions[k].source === 'upload' && images && images[k] ? images[k] : null;
-    return { format: BACKUP_FORMAT, formatVersion: 1, exportedAtKst: kst(now || new Date(), true), state: clone(state), images: imgs };
+    return { format: BACKUP_FORMAT, formatVersion: 1, exportedAtIso: at.toISOString(), exportedAtKst: kst(at, true), state: clone(state), images: imgs };
   }
   function makeWorkspaceBackup(ws, imagesByProject, now) {
+    const at = now || new Date();
     const projects = ws.projects.map(p => {
       const imgs = {};
       const map = (imagesByProject && imagesByProject[p.project.id]) || {};
       for (const k of versionKeys(p)) imgs[k] = p.versions[k].source === 'upload' && map[k] ? map[k] : null;
       return { state: clone(p), images: imgs };
     });
-    return { format: WORKSPACE_BACKUP_FORMAT, formatVersion: 1, exportedAtKst: kst(now || new Date(), true), activeId: ws.activeId, projects };
+    return { format: WORKSPACE_BACKUP_FORMAT, formatVersion: 1, exportedAtIso: at.toISOString(), exportedAtKst: kst(at, true), activeId: ws.activeId, projects };
   }
   function parseBackup(text) {
     let obj;
@@ -511,11 +599,11 @@
 
   return {
     SCHEMA, WORKSPACE_SCHEMA, BACKUP_FORMAT, WORKSPACE_BACKUP_FORMAT, MAX_UPLOAD_BYTES, MAX_PROJECTS, MAX_VERSIONS, LABEL, MSG, CSV_HEADER,
-    kst, clampPct, fmtPct, fmtXY, clone, isBlank, isVersionId, versionKeys, addVersion, initialState, makeProjectId, createBlankProject,
+    kst, utc, formatTime, clampPct, fmtPct, fmtXY, clone, isBlank, isVersionId, versionKeys, addVersion, removeVersion, initialState, makeProjectId, createBlankProject,
     promoteSyntheticProject, updateProjectMeta, clearPins, initialWorkspace, migrateWorkspace,
     addProjectToWorkspace, removeProjectFromWorkspace,
-    pinsInScope, openPinsInVersion, openPinsBeforeVersion, counts, sortPins, byNumber, filterPins,
-    findPin, openRequiredCount, isLocked, validatePinInput, addPin, updatePin, addReply, setStatus, deletePin, movePin,
+    pinsInScope, openPinsInVersion, openPinsBeforeVersion, counts, sortPins, byNumber, sortPinsBy, filterPins,
+    findPin, openRequiredCount, isLocked, validatePinInput, addPin, updatePin, addReply, setStatus, deletePin, restorePin, movePin,
     approve, unlock, csvCell, toCSV, formatShareSummary, validateUploadMeta, validateState, makeBackup, makeWorkspaceBackup, parseBackup
   };
 });

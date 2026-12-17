@@ -42,7 +42,9 @@
     </div>
     <div class="actions" id="secondaryActions">
       <button type="button" class="btn btn-outline" id="uploadBtn" aria-describedby="lockedReason"><span class="ico-up" aria-hidden="true"></span><span class="lg">내 시안 올리기</span><span class="sm">시안 올리기</span></button>
+      <button type="button" class="btn btn-outline" id="shareBtn"><span class="lg">링크 공유</span><span class="sm">공유</span></button>
       <button type="button" class="btn btn-text" id="clientModeBtn" aria-pressed="false"><span class="lg">클라이언트 보기</span><span class="sm">고객 보기</span></button>
+      <span class="client-fixed-badge" id="clientFixedBadge" hidden>클라이언트 검토 모드</span>
       <button type="button" class="btn btn-text" id="pricingBtn">요금 안내</button>
     </div>
     <div class="approve-group" id="approveGroup">
@@ -75,7 +77,10 @@
         <span class="cmp-arrow" aria-hidden="true">↔</span>
         <select class="cmp-select" id="cmpRight" aria-label="비교 오른쪽(수정) 버전"></select>
       </div>
-      <p class="ratio-note" id="ratioNote" hidden>두 시안의 비율이 다릅니다.</p>
+      <div class="ratio-note" id="ratioNote" hidden>
+        <span>두 시안의 비율이 다릅니다.</span>
+        <button type="button" class="btn btn-mini" id="ratioSwitchSide">나란히 비교로 전환</button>
+      </div>
       <div class="canvas-scroll" id="canvasScroll">
         <div class="stage" id="stage"></div>
       </div>
@@ -96,7 +101,8 @@
         <span class="tb-sep hint-sep" aria-hidden="true"></span>
         <span class="tb-hint" id="toolHint"></span>
         <span class="tb-sep" aria-hidden="true"></span>
-        <button type="button" class="tb" id="resetBtn">초기화</button>
+        <button type="button" class="tb" id="shortcutsBtn" aria-label="단축키 안내 (?)" title="단축키 안내 (?)">?</button>
+        <button type="button" class="tb tb-reset" id="resetBtn"><span class="lg">예시 초기화</span><span class="sm">초기화</span></button>
       </div>
       <p class="zoom-readout sr-only" id="zoomReadout" aria-live="polite"></p>
     </section>
@@ -129,9 +135,16 @@
           <button type="button" class="ft" data-filter="open" aria-controls="pinList">미해결</button>
           <button type="button" class="ft" data-filter="resolved" aria-controls="pinList">반영 완료</button>
         </div>
-        <div class="search-wrap">
-          <input type="search" id="pinSearch" class="pin-search" placeholder="핀 검색…" aria-label="피드백 내용·작성자·번호 검색" maxlength="60">
-          <button type="button" class="search-clear" id="pinSearchClear" aria-label="검색어 지우기" hidden>×</button>
+        <div class="filters-tools">
+          <select id="pinSort" class="pin-sort" aria-label="정렬 기준">
+            <option value="priority">우선순위순</option>
+            <option value="number">번호순</option>
+            <option value="newest">최신순</option>
+          </select>
+          <div class="search-wrap">
+            <input type="search" id="pinSearch" class="pin-search" placeholder="핀 검색…" aria-label="피드백 내용·작성자·번호 검색" maxlength="60">
+            <button type="button" class="search-clear" id="pinSearchClear" aria-label="검색어 지우기" hidden>×</button>
+          </div>
         </div>
       </div>
       <label class="carry-bar" id="prevOpenBar" hidden>
@@ -146,19 +159,19 @@
       </div>
       <div class="panel-foot">
         <span class="save" id="saveStatus">이 브라우저에 저장됨</span>
-        <span class="local-note">체험판 (결제·시안 외부 전송 없음)</span>
-        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        <span class="local-note">로컬 브라우저 체험 · 시안 외부 전송 없음</span>
       </div>
       <p class="session-note" id="sessionNote" hidden>올린 이미지가 이 탭에만 저장됩니다. 이미지까지 보관하려면 JSON으로 백업해 주세요.</p>
     </aside>
   </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 
 <!-- 내 시안 올리기 -->
 <div class="backdrop" id="uploadModal" hidden>
   <div class="modal modal-upload" role="dialog" aria-modal="true" aria-labelledby="uploadTitle" aria-describedby="uploadDesc">
     <h2 id="uploadTitle" class="modal-title">내 시안 올리기</h2>
-    <p id="uploadDesc" class="modal-desc">이 브라우저에 시안을 저장해 검수합니다. 파일은 외부로 전송되지 않습니다.</p>
+    <p id="uploadDesc" class="modal-desc">이 브라우저에 시안을 저장해 검수합니다. 파일은 외부로 전송되지 않습니다. 클립보드 이미지 붙여넣기(Ctrl/Cmd+V)도 지원합니다.</p>
     <div class="field field-compact">
       <label class="label" for="upProjectName">프로젝트 이름 <span class="opt">(선택 · 비워두면 기존 이름 유지)</span></label>
       <input id="upProjectName" type="text" autocomplete="off" maxlength="80" placeholder="예: OO브랜드 2026 홈페이지 리뉴얼">
@@ -171,14 +184,50 @@
     <fieldset class="field pin-mode-group" id="uploadPinModeGroup" hidden>
       <legend class="label">기존 핀 처리</legend>
       <div class="radio-col">
-        <label class="radio radio-block"><input type="radio" name="upPinMode" value="clear"> <span id="upPinClearLabel">기존 핀 모두 비우고 새 시안으로 시작</span></label>
         <label class="radio radio-block"><input type="radio" name="upPinMode" value="keep"> <span id="upPinKeepLabel">기존 핀 유지 (같은 시안의 수정본 교체)</span></label>
+        <label class="radio radio-block"><input type="radio" name="upPinMode" value="clear"> <span id="upPinClearLabel">기존 핀 모두 비우고 새 시안으로 시작</span></label>
       </div>
     </fieldset>
     <p class="notice" id="uploadPinNote" hidden></p>
     <div class="modal-actions">
       <button type="button" class="btn btn-outline" data-close>취소</button>
       <button type="button" class="btn btn-ink" id="uploadApply" disabled>시안 교체</button>
+    </div>
+  </div>
+</div>
+
+<!-- 링크 공유 -->
+<div class="backdrop" id="shareModal" hidden>
+  <div class="modal modal-confirm" role="dialog" aria-modal="true" aria-labelledby="shareTitle" aria-describedby="shareDesc">
+    <h2 id="shareTitle" class="modal-title">클라이언트 링크 공유</h2>
+    <p id="shareDesc" class="modal-desc">현재 체험판은 시안이 브라우저 로컬에만 저장되므로, 아래 링크로 클라이언트 전용 화면을 미리 보거나 14일 무료 체험에서 실제 비회원 클라우드 링크를 발급받을 수 있습니다.</p>
+    <div class="field">
+      <input id="shareLinkInput" type="text" readonly class="num">
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" data-close>닫기</button>
+      <button type="button" class="btn btn-outline" id="shareOpenClientBtn">클라이언트 보기 바로 열기</button>
+      <button type="button" class="btn btn-ink" id="shareCopyLinkBtn">클라이언트 미리보기 링크 복사</button>
+    </div>
+  </div>
+</div>
+
+<!-- 키보드 단축키 -->
+<div class="backdrop" id="shortcutsModal" hidden>
+  <div class="modal modal-confirm" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+    <h2 id="shortcutsTitle" class="modal-title">키보드 단축키</h2>
+    <dl class="sc-list">
+      <dt><kbd>P</kbd></dt><dd>핀 찍기 모드</dd>
+      <dt><kbd>H</kbd></dt><dd>화면 이동(패닝) 모드</dd>
+      <dt><kbd>Space</kbd></dt><dd>임시 패닝</dd>
+      <dt><kbd>0</kbd></dt><dd>전체 맞춤</dd>
+      <dt><kbd>1</kbd></dt><dd>원본 크기 (100%)</dd>
+      <dt><kbd>+</kbd> / <kbd>−</kbd></dt><dd>확대 / 축소</dd>
+      <dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>빠른 핀·답글 등록</dd>
+      <dt><kbd>Esc</kbd></dt><dd>모달·작성 취소</dd>
+    </dl>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ink" data-close>닫기</button>
     </div>
   </div>
 </div>
@@ -278,12 +327,18 @@
         <label class="radio"><input type="radio" name="apVersion" value="v2" checked> <span id="apRadioLabel-v2">V2 수정본</span></label>
         <label class="radio"><input type="radio" name="apVersion" value="v1"> <span id="apRadioLabel-v1">V1 초안</span></label>
       </div>
-      <div class="ap-thumb"><img id="apThumb" alt=""><span id="apThumbLabel" class="num"></span></div>
+      <div class="ap-thumb"><img id="apThumb" alt="" hidden><span id="apThumbEmpty" class="ap-thumb-empty" hidden>—</span><span id="apThumbLabel" class="num"></span></div>
     </fieldset>
-    <div class="field">
-      <label class="label" for="apName">승인자 이름 <span class="req-mark">(필수)</span></label>
-      <input id="apName" type="text" autocomplete="off" aria-describedby="apNameErr" maxlength="60">
-      <p class="field-error" id="apNameErr"></p>
+    <div class="field-grid">
+      <div class="field">
+        <label class="label" for="apName">승인자 이름 <span class="req-mark">(필수)</span></label>
+        <input id="apName" type="text" autocomplete="off" aria-describedby="apNameErr" maxlength="60">
+        <p class="field-error" id="apNameErr"></p>
+      </div>
+      <div class="field">
+        <label class="label" for="apEmail">승인자 이메일 <span class="opt">(선택)</span></label>
+        <input id="apEmail" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com">
+      </div>
     </div>
     <div class="field">
       <label class="label" for="apOrg">소속/직함 <span class="opt">(선택)</span></label>
@@ -291,7 +346,11 @@
     </div>
     <div class="field">
       <label class="label" for="apNote">승인 메모 <span class="opt">(선택)</span></label>
-      <textarea id="apNote" rows="3" maxlength="1000"></textarea>
+      <textarea id="apNote" rows="2" maxlength="1000"></textarea>
+    </div>
+    <div class="field">
+      <label class="ap-agree"><input id="apAgree" type="checkbox"><span id="apAgreeLabel">선택한 버전을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.</span></label>
+      <p class="field-error" id="apAgreeErr" role="alert"></p>
     </div>
     <p class="field-error" id="apFormErr" role="alert"></p>
     <div class="modal-actions">
@@ -309,25 +368,25 @@
       <section class="tier">
         <h3><span data-demo-en="Free">스타터(무료)</span></h3>
         <p class="price num" data-demo-en="$0/mo">월 0원</p>
-        <p class="price-sub num" data-demo-en="Free for as long as you need">기간 제한 없이 무료</p>
+        <p class="price-sub num" data-demo-en="Free forever">기간 제한 없이 무료</p>
         <ul><li data-demo-en="1 active project">활성 프로젝트 1건</li><li data-demo-en="No-login client links">비회원 클라이언트 링크</li></ul>
       </section>
       <section class="tier">
         <h3><span data-demo-en="Solo">솔로</span></h3>
         <p class="price num" data-demo-en="$12/mo">월 14,000원</p>
-        <p class="price-sub num" data-demo-en="$9/mo billed annually">연간 이용 시 월 9,900원 · VAT 별도</p>
-        <ul><li data-demo-en="1 user">1인 사용</li><li data-demo-en="5 active projects">활성 프로젝트 5건</li></ul>
+        <p class="price-sub num" data-demo-en="$9/mo billed annually">연간 월 9,900원 · VAT 별도</p>
+        <ul><li data-demo-en="1 user · No badge">1인 사용 · 배지 제거</li><li data-demo-en="5 active projects">활성 프로젝트 5건</li></ul>
       </section>
       <section class="tier best">
         <h3><span data-demo-en="Studio Team">스튜디오 팀</span> <span class="best-tag" data-demo-en="Popular">추천</span></h3>
         <p class="price num" data-demo-en="$24/mo">월 29,000원</p>
-        <p class="price-sub num" data-demo-en="Flat rate for the whole team">VAT 별도 · 포함 31,900원</p>
-        <ul><li data-demo-en="Unlimited seats">팀원 무제한</li><li data-demo-en="15 active projects">활성 프로젝트 15건</li><li data-demo-en="A4 sign-off PDF and CSV">A4 승인서 PDF/CSV</li></ul>
+        <p class="price-sub num" data-demo-en="Flat rate · Badge removed">VAT 별도 · 포함 31,900원</p>
+        <ul><li data-demo-en="Unlimited seats">팀원 무제한</li><li data-demo-en="15 active projects">활성 프로젝트 15건</li><li data-demo-en="Sign-off PDF (SHA-256) & CSV">승인서 PDF(SHA-256)·CSV</li></ul>
       </section>
       <section class="tier">
         <h3><span data-demo-en="Agency Pro">에이전시 프로</span></h3>
         <p class="price num" data-demo-en="$49/mo">월 59,000원</p>
-        <p class="price-sub num" data-demo-en="Flat rate for the whole team">VAT 별도 · 포함 64,900원</p>
+        <p class="price-sub num" data-demo-en="Flat rate · White-label">VAT 별도 · 포함 64,900원</p>
         <ul><li data-demo-en="Unlimited seats">팀원 무제한</li><li data-demo-en="Unlimited projects">프로젝트 무제한</li><li data-demo-en="Your own logo">자체 로고 적용</li></ul>
       </section>
     </div>
@@ -344,6 +403,10 @@
   <div class="modal modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
     <h2 id="confirmTitle" class="modal-title"></h2>
     <p id="confirmDesc" class="modal-desc"></p>
+    <div class="field" id="confirmReasonWrap" hidden>
+      <label class="label" for="confirmReason">잠금 해제 사유 (선택 · 감사 이력에 기록)</label>
+      <input id="confirmReason" type="text" maxlength="300" autocomplete="off" placeholder="예: 클라이언트 추가 문구 수정 요청">
+    </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-outline" data-close id="confirmCancel">취소</button>
       <button type="button" class="btn btn-ink" id="confirmOk"></button>
