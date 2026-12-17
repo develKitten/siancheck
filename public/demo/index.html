@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<base href="/demo/">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<title>시안체크 · 시안 검수 · 최종 승인</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="demo.css">
+<script src="/common.js"></script>
+</head>
+<body>
+<div class="demo-bar" role="region" aria-label="Sandbox">
+  <span class="demo-text"><span data-demo-en="Free sandbox">무료 체험 샌드박스</span><span class="demo-more" data-demo-en=" · Upload your own PNG or JPG to try it"> · 본인 PNG/JPG를 올려 바로 테스트해 보세요</span></span>
+  <a data-trial href="/#trial" data-demo-en="14-day free trial →">14일 무료 체험 신청 →</a>
+  <span class="demo-lang" role="group" aria-label="Language"><button type="button" data-lang="ko" aria-label="한국어">KO</button><button type="button" data-lang="en" aria-label="English">EN</button></span>
+</div>
+<div id="app">
+  <a class="skip" href="#canvasRegion">시안 캔버스로 이동</a>
+  <a class="skip" href="#feedbackRegion">피드백으로 이동</a>
+
+  <header class="topbar" id="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <span class="wordmark">SIANCHECK</span>
+      <span class="brand-ko">시안체크</span>
+      <span class="divider" aria-hidden="true"></span>
+      <button type="button" class="project-trigger" id="projectBtn" aria-haspopup="dialog" aria-label="프로젝트 정보 편집 및 전환">
+        <span class="project-name" id="headerProject" title=""></span>
+        <span class="project-caret" aria-hidden="true">▾</span>
+      </button>
+      <span class="tag" id="sampleTag">예시 시안</span>
+    </div>
+    <div class="versions" id="versionGroup" role="group" aria-label="버전 및 비교 보기">
+      <select class="ver-select" id="versionSelect" aria-label="버전 선택" hidden></select>
+      <button type="button" class="seg" data-view="v1" aria-controls="canvasRegion">V1 초안</button>
+      <button type="button" class="seg" data-view="v2" aria-controls="canvasRegion">V2 수정본</button>
+      <button type="button" class="seg" data-view="slider" aria-controls="canvasRegion">슬라이더 비교</button>
+      <button type="button" class="seg" data-view="side" aria-controls="canvasRegion">나란히 비교</button>
+    </div>
+    <div class="actions" id="secondaryActions">
+      <button type="button" class="btn btn-outline" id="uploadBtn" aria-describedby="lockedReason"><span class="ico-up" aria-hidden="true"></span><span class="lg">내 시안 올리기</span><span class="sm">시안 올리기</span></button>
+      <button type="button" class="btn btn-text" id="clientModeBtn" aria-pressed="false"><span class="lg">클라이언트 보기</span><span class="sm">고객 보기</span></button>
+      <button type="button" class="btn btn-text" id="pricingBtn">요금 안내</button>
+    </div>
+    <div class="approve-group" id="approveGroup">
+      <span class="approved-badge" id="approvedBadge" hidden></span>
+      <button type="button" class="btn btn-ink" id="approveBtn">최종 시안 승인</button>
+      <button type="button" class="btn btn-green" id="printBtn" hidden>승인서 인쇄/PDF</button>
+    </div>
+  </header>
+  <span id="lockedReason" class="sr-only"></span>
+
+  <main class="workspace">
+    <section class="canvas-col" id="canvasRegion" aria-label="시안 캔버스">
+      <div class="canvas-meta">
+        <div class="meta-left">
+          <h1 class="canvas-title">시안 캔버스</h1>
+          <button type="button" class="m-project-btn" id="metaProjectBtn" aria-haspopup="dialog" aria-label="프로젝트 정보 편집 및 전환">
+            <span class="m-project" id="metaProject"></span>
+            <span class="project-caret" aria-hidden="true">▾</span>
+          </button>
+          <span class="m-hint" id="metaHint"></span>
+        </div>
+        <div class="meta-right" id="metaRight">
+          <span id="metaInfo" class="num"></span>
+          <button type="button" class="btn btn-mini" id="unlockBtn" hidden>승인 잠금 해제</button>
+        </div>
+      </div>
+      <div class="compare-pair-bar" id="comparePairBar" hidden>
+        <span class="cmp-pair-label">비교 버전</span>
+        <select class="cmp-select" id="cmpLeft" aria-label="비교 왼쪽(기준) 버전"></select>
+        <span class="cmp-arrow" aria-hidden="true">↔</span>
+        <select class="cmp-select" id="cmpRight" aria-label="비교 오른쪽(수정) 버전"></select>
+      </div>
+      <p class="ratio-note" id="ratioNote" hidden>두 시안의 비율이 다릅니다.</p>
+      <div class="canvas-scroll" id="canvasScroll">
+        <div class="stage" id="stage"></div>
+      </div>
+      <div class="toolbar" id="toolbar" role="toolbar" aria-label="캔버스 도구">
+        <div class="tool-mode" role="group" aria-label="캔버스 조작 모드">
+          <button type="button" class="tb" id="modePin" aria-pressed="true" title="핀 찍기 모드 (P)">핀</button>
+          <button type="button" class="tb" id="modePan" aria-pressed="false" title="화면 이동 모드 (H 또는 Space+드래그)">이동</button>
+        </div>
+        <span class="tb-sep mode-sep" aria-hidden="true"></span>
+        <button type="button" class="tb" id="zoomOut" aria-label="시안 축소 (−)">−</button>
+        <span class="tb-zoom num" id="zoomPct" aria-hidden="true">100%</span>
+        <button type="button" class="tb" id="zoomIn" aria-label="시안 확대 (+)">+</button>
+        <button type="button" class="tb" id="zoomFitW" title="시안 가로 폭에 맞춤">너비 맞춤</button>
+        <button type="button" class="tb" id="zoomFit" title="한 화면에 전체 맞춤 (0)"><span class="lg">전체 맞춤</span><span class="sm">맞춤</span></button>
+        <button type="button" class="tb num" id="zoom100" title="원본 크기 (1)">100%</button>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button type="button" class="tb" id="togglePins">핀 숨기기</button>
+        <span class="tb-sep hint-sep" aria-hidden="true"></span>
+        <span class="tb-hint" id="toolHint"></span>
+        <span class="tb-sep" aria-hidden="true"></span>
+        <button type="button" class="tb" id="resetBtn">초기화</button>
+      </div>
+      <p class="zoom-readout sr-only" id="zoomReadout" aria-live="polite"></p>
+    </section>
+
+    <aside class="panel" id="feedbackRegion" aria-label="피드백">
+      <div class="panel-head">
+        <h2 class="panel-title">피드백</h2>
+        <div class="panel-utils">
+          <button type="button" class="btn btn-outline btn-sm" id="copySummaryBtn" title="카톡·이메일용 검수 요약 복사">요약 복사</button>
+          <button type="button" class="btn btn-outline btn-sm" id="csvBtn" aria-label="수정 내역 CSV 다운로드"><span aria-hidden="true">↓ </span>CSV</button>
+          <div class="menu-wrap" id="jsonWrap">
+            <button type="button" class="btn btn-outline btn-sm" id="jsonBtn" aria-haspopup="true" aria-expanded="false" aria-controls="jsonMenu">JSON 백업 <span aria-hidden="true">▾</span></button>
+            <div class="menu" id="jsonMenu" hidden>
+              <button type="button" class="menu-item" id="jsonExport">현재 프로젝트 내보내기</button>
+              <button type="button" class="menu-item" id="jsonExportAll">전체 워크스페이스 내보내기</button>
+              <button type="button" class="menu-item" id="jsonImport">JSON 불러오기</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="summary" id="summary" role="group" aria-label="상태별 요약 필터">
+        <button type="button" class="kpi-btn" data-kpi="all" aria-pressed="true"><span class="kpi-label">전체</span><strong class="num" id="cTotal">0</strong></button>
+        <button type="button" class="kpi-btn" data-kpi="required" aria-pressed="false"><span class="kpi-label">필수 수정 미해결</span><strong class="num c-red" id="cReq">0</strong></button>
+        <button type="button" class="kpi-btn" data-kpi="suggestion" aria-pressed="false"><span class="kpi-label">검토 제안</span><strong class="num c-blue" id="cSug">0</strong></button>
+        <button type="button" class="kpi-btn" data-kpi="resolved" aria-pressed="false"><span class="kpi-label">반영 완료</span><strong class="num c-green" id="cRes">0</strong></button>
+      </div>
+      <div class="filters-row">
+        <div class="filters" id="filterGroup" role="group" aria-label="상태 필터">
+          <button type="button" class="ft" data-filter="all" aria-controls="pinList">전체</button>
+          <button type="button" class="ft" data-filter="open" aria-controls="pinList">미해결</button>
+          <button type="button" class="ft" data-filter="resolved" aria-controls="pinList">반영 완료</button>
+        </div>
+        <div class="search-wrap">
+          <input type="search" id="pinSearch" class="pin-search" placeholder="핀 검색…" aria-label="피드백 내용·작성자·번호 검색" maxlength="60">
+          <button type="button" class="search-clear" id="pinSearchClear" aria-label="검색어 지우기" hidden>×</button>
+        </div>
+      </div>
+      <label class="carry-bar" id="prevOpenBar" hidden>
+        <input type="checkbox" id="showPrevOpen">
+        <span id="prevOpenText"></span>
+      </label>
+      <p class="lock-note" id="lockNote" hidden>최종 승인되어 잠긴 문서입니다. 열람과 내보내기만 가능합니다.</p>
+      <div class="panel-body" id="panelBody">
+        <div id="composerHost"></div>
+        <ul class="pin-list" id="pinList" aria-label="피드백 목록"></ul>
+        <div class="empty" id="emptyState" hidden></div>
+      </div>
+      <div class="panel-foot">
+        <span class="save" id="saveStatus">이 브라우저에 저장됨</span>
+        <span class="local-note">체험판 (결제·시안 외부 전송 없음)</span>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </div>
+      <p class="session-note" id="sessionNote" hidden>올린 이미지가 이 탭에만 저장됩니다. 이미지까지 보관하려면 JSON으로 백업해 주세요.</p>
+    </aside>
+  </main>
+</div>
+
+<!-- 내 시안 올리기 -->
+<div class="backdrop" id="uploadModal" hidden>
+  <div class="modal modal-upload" role="dialog" aria-modal="true" aria-labelledby="uploadTitle" aria-describedby="uploadDesc">
+    <h2 id="uploadTitle" class="modal-title">내 시안 올리기</h2>
+    <p id="uploadDesc" class="modal-desc">이 브라우저에 시안을 저장해 검수합니다. 파일은 외부로 전송되지 않습니다.</p>
+    <div class="field field-compact">
+      <label class="label" for="upProjectName">프로젝트 이름 <span class="opt">(선택 · 비워두면 기존 이름 유지)</span></label>
+      <input id="upProjectName" type="text" autocomplete="off" maxlength="80" placeholder="예: OO브랜드 2026 홈페이지 리뉴얼">
+    </div>
+    <div class="slots" id="uploadSlots"></div>
+    <div class="upload-meta-row">
+      <p class="cond" id="slotCond">PNG, JPG, WebP · 파일당 최대 15MB</p>
+      <button type="button" class="btn btn-outline btn-sm" id="addVersionBtn">+ 새 버전 추가</button>
+    </div>
+    <fieldset class="field pin-mode-group" id="uploadPinModeGroup" hidden>
+      <legend class="label">기존 핀 처리</legend>
+      <div class="radio-col">
+        <label class="radio radio-block"><input type="radio" name="upPinMode" value="clear"> <span id="upPinClearLabel">기존 핀 모두 비우고 새 시안으로 시작</span></label>
+        <label class="radio radio-block"><input type="radio" name="upPinMode" value="keep"> <span id="upPinKeepLabel">기존 핀 유지 (같은 시안의 수정본 교체)</span></label>
+      </div>
+    </fieldset>
+    <p class="notice" id="uploadPinNote" hidden></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" data-close>취소</button>
+      <button type="button" class="btn btn-ink" id="uploadApply" disabled>시안 교체</button>
+    </div>
+  </div>
+</div>
+
+<!-- 프로젝트 관리 및 정보 편집 -->
+<div class="backdrop" id="projectModal" hidden>
+  <div class="modal modal-project" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle" aria-describedby="projectModalDesc">
+    <div class="modal-head-row">
+      <div>
+        <h2 id="projectModalTitle" class="modal-title">프로젝트 관리</h2>
+        <p id="projectModalDesc" class="modal-desc modal-desc-tight">실무 프로젝트 정보를 편집하거나 최대 15건의 프로젝트를 전환합니다.</p>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" data-close aria-label="프로젝트 관리 닫기">닫기</button>
+    </div>
+    <div class="modal-tabs" role="tablist" aria-label="프로젝트 관리 탭">
+      <button type="button" class="mtab" id="tabProjectInfo" role="tab" aria-selected="true" aria-controls="projectInfoPane">현재 프로젝트 정보</button>
+      <button type="button" class="mtab" id="tabProjectList" role="tab" aria-selected="false" aria-controls="projectListPane">프로젝트 목록 <span class="num" id="projectTabCount">(1/15)</span></button>
+    </div>
+
+    <form id="projectInfoPane" role="tabpanel" aria-labelledby="tabProjectInfo" novalidate>
+      <p class="warn" id="pjLockWarn" hidden>최종 승인되어 잠긴 프로젝트입니다. 정보를 수정하려면 승인 잠금을 해제해 주세요.</p>
+      <p class="notice notice-top" id="pjSynNote" hidden>정보를 저장하면 가상 예시 표기가 제거되고 실무 프로젝트로 전환됩니다.</p>
+      <div class="field">
+        <label class="label" for="pjName">프로젝트 이름 <span class="req-mark">(필수)</span></label>
+        <input id="pjName" type="text" autocomplete="off" maxlength="80" aria-describedby="pjNameErr">
+        <p class="field-error" id="pjNameErr" role="alert"></p>
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label class="label" for="pjClient">클라이언트명 <span class="opt">(선택)</span></label>
+          <input id="pjClient" type="text" autocomplete="off" maxlength="60" placeholder="예: 한빛바이오">
+        </div>
+        <div class="field">
+          <label class="label" for="pjAgency">에이전시/팀명 <span class="opt">(선택)</span></label>
+          <input id="pjAgency" type="text" autocomplete="off" maxlength="60" placeholder="예: 모노웹 스튜디오">
+        </div>
+      </div>
+      <div class="field-grid">
+        <div class="field">
+          <label class="label" for="pjV1Label">V1 버전 표시명</label>
+          <input id="pjV1Label" type="text" autocomplete="off" maxlength="24" placeholder="V1 초안">
+        </div>
+        <div class="field">
+          <label class="label" for="pjV2Label">V2 버전 표시명</label>
+          <input id="pjV2Label" type="text" autocomplete="off" maxlength="24" placeholder="V2 수정본">
+        </div>
+      </div>
+      <p class="cond num" id="pjMetaId"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" data-close>취소</button>
+        <button type="submit" class="btn btn-ink" id="projectInfoSave">정보 저장</button>
+      </div>
+    </form>
+
+    <div id="projectListPane" role="tabpanel" aria-labelledby="tabProjectList" hidden>
+      <div class="plist-bar">
+        <span class="plist-count num" id="projectCount">활성 프로젝트 1 / 15</span>
+        <button type="button" class="btn btn-ink btn-sm" id="newProjectToggle">+ 새 프로젝트</button>
+      </div>
+      <form class="new-pj-box" id="newProjectForm" hidden novalidate>
+        <h3 class="sub-title">새 실무 프로젝트 만들기</h3>
+        <div class="field">
+          <label class="label" for="newPjName">프로젝트 이름 <span class="req-mark">(필수)</span></label>
+          <input id="newPjName" type="text" autocomplete="off" maxlength="80" placeholder="예: 한빛바이오 공식몰 메인 시안" aria-describedby="newPjErr">
+          <p class="field-error" id="newPjErr" role="alert"></p>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label class="label" for="newPjClient">클라이언트명 <span class="opt">(선택)</span></label>
+            <input id="newPjClient" type="text" autocomplete="off" maxlength="60" placeholder="예: 한빛바이오">
+          </div>
+          <div class="field">
+            <label class="label" for="newPjAgency">에이전시/팀명 <span class="opt">(선택)</span></label>
+            <input id="newPjAgency" type="text" autocomplete="off" maxlength="60" placeholder="예: 모노웹 스튜디오">
+          </div>
+        </div>
+        <div class="composer-actions">
+          <button type="button" class="btn btn-outline btn-sm" id="newProjectCancel">취소</button>
+          <button type="submit" class="btn btn-ink btn-sm" id="newProjectCreate">생성 후 열기</button>
+        </div>
+      </form>
+      <p class="field-error" id="projectListErr" role="alert"></p>
+      <ul class="plist" id="projectList" aria-label="활성 프로젝트 목록"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- 최종 시안 승인 -->
+<div class="backdrop" id="approveModal" hidden>
+  <form class="modal modal-approve" role="dialog" aria-modal="true" aria-labelledby="approveTitle" aria-describedby="approveDesc" novalidate>
+    <h2 id="approveTitle" class="modal-title">최종 시안 승인</h2>
+    <p id="approveDesc" class="modal-desc">승인할 버전과 승인자 정보를 확인해 주세요.</p>
+    <p class="warn" id="approveWarn" role="alert" hidden></p>
+    <fieldset class="field">
+      <legend class="label">승인 버전</legend>
+      <div class="radio-row" id="apVersionRadios">
+        <label class="radio"><input type="radio" name="apVersion" value="v2" checked> <span id="apRadioLabel-v2">V2 수정본</span></label>
+        <label class="radio"><input type="radio" name="apVersion" value="v1"> <span id="apRadioLabel-v1">V1 초안</span></label>
+      </div>
+      <div class="ap-thumb"><img id="apThumb" alt=""><span id="apThumbLabel" class="num"></span></div>
+    </fieldset>
+    <div class="field">
+      <label class="label" for="apName">승인자 이름 <span class="req-mark">(필수)</span></label>
+      <input id="apName" type="text" autocomplete="off" aria-describedby="apNameErr" maxlength="60">
+      <p class="field-error" id="apNameErr"></p>
+    </div>
+    <div class="field">
+      <label class="label" for="apOrg">소속/직함 <span class="opt">(선택)</span></label>
+      <input id="apOrg" type="text" autocomplete="off" maxlength="80">
+    </div>
+    <div class="field">
+      <label class="label" for="apNote">승인 메모 <span class="opt">(선택)</span></label>
+      <textarea id="apNote" rows="3" maxlength="1000"></textarea>
+    </div>
+    <p class="field-error" id="apFormErr" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" data-close>취소</button>
+      <button type="submit" class="btn btn-ink" id="approveConfirm">최종 승인 확정</button>
+    </div>
+  </form>
+</div>
+
+<!-- 요금 안내 -->
+<div class="backdrop" id="pricingModal" hidden>
+  <div class="modal modal-pricing" role="dialog" aria-modal="true" aria-labelledby="pricingTitle" aria-describedby="pricingDesc">
+    <h2 id="pricingTitle" class="modal-title" data-demo-en="Pricing">요금 안내</h2>
+    <div class="tiers">
+      <section class="tier">
+        <h3><span data-demo-en="Free">스타터(무료)</span></h3>
+        <p class="price num" data-demo-en="$0/mo">월 0원</p>
+        <p class="price-sub num" data-demo-en="Free for as long as you need">기간 제한 없이 무료</p>
+        <ul><li data-demo-en="1 active project">활성 프로젝트 1건</li><li data-demo-en="No-login client links">비회원 클라이언트 링크</li></ul>
+      </section>
+      <section class="tier">
+        <h3><span data-demo-en="Solo">솔로</span></h3>
+        <p class="price num" data-demo-en="$12/mo">월 14,000원</p>
+        <p class="price-sub num" data-demo-en="$9/mo billed annually">연간 이용 시 월 9,900원 · VAT 별도</p>
+        <ul><li data-demo-en="1 user">1인 사용</li><li data-demo-en="5 active projects">활성 프로젝트 5건</li></ul>
+      </section>
+      <section class="tier best">
+        <h3><span data-demo-en="Studio Team">스튜디오 팀</span> <span class="best-tag" data-demo-en="Popular">추천</span></h3>
+        <p class="price num" data-demo-en="$24/mo">월 29,000원</p>
+        <p class="price-sub num" data-demo-en="Flat rate for the whole team">VAT 별도 · 포함 31,900원</p>
+        <ul><li data-demo-en="Unlimited seats">팀원 무제한</li><li data-demo-en="15 active projects">활성 프로젝트 15건</li><li data-demo-en="A4 sign-off PDF and CSV">A4 승인서 PDF/CSV</li></ul>
+      </section>
+      <section class="tier">
+        <h3><span data-demo-en="Agency Pro">에이전시 프로</span></h3>
+        <p class="price num" data-demo-en="$49/mo">월 59,000원</p>
+        <p class="price-sub num" data-demo-en="Flat rate for the whole team">VAT 별도 · 포함 64,900원</p>
+        <ul><li data-demo-en="Unlimited seats">팀원 무제한</li><li data-demo-en="Unlimited projects">프로젝트 무제한</li><li data-demo-en="Your own logo">자체 로고 적용</li></ul>
+      </section>
+    </div>
+    <p class="tier-terms" id="pricingDesc"><span data-demo-en="14-day free trial · Full refund within 7 days of first payment · No lock-in">14일 무료 체험 · 첫 결제 후 7일 전액 환불 · 약정 없음</span><br><strong data-demo-en="We are only taking trial sign-ups right now. No payment is collected.">현재 결제 없이 사전신청만 접수합니다.</strong></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" data-close data-demo-en="Close">닫기</button>
+      <a class="btn btn-ink" data-trial href="/#trial" data-demo-en="Join 14-day free trial">14일 무료 체험 신청</a>
+    </div>
+  </div>
+</div>
+
+<!-- 확인 대화상자 (핀 삭제, 초기화, 잠금 해제) -->
+<div class="backdrop" id="confirmModal" hidden>
+  <div class="modal modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+    <h2 id="confirmTitle" class="modal-title"></h2>
+    <p id="confirmDesc" class="modal-desc"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" data-close id="confirmCancel">취소</button>
+      <button type="button" class="btn btn-ink" id="confirmOk"></button>
+    </div>
+  </div>
+</div>
+
+<!-- JSON 백업 불러오기 -->
+<div class="backdrop" id="importModal" hidden>
+  <div class="modal modal-confirm" role="dialog" aria-modal="true" aria-labelledby="importTitle" aria-describedby="importDesc">
+    <h2 id="importTitle" class="modal-title">JSON 백업 불러오기</h2>
+    <p id="importDesc" class="modal-desc">시안체크 JSON 백업을 새 프로젝트로 추가하거나 현재 작업에 덮어씁니다.</p>
+    <fieldset class="field" id="importModeGroup">
+      <legend class="label">불러오기 방식</legend>
+      <div class="radio-col">
+        <label class="radio radio-block"><input type="radio" name="importMode" value="add" checked> <span>새 프로젝트로 추가 (현재 프로젝트 보호)</span></label>
+        <label class="radio radio-block"><input type="radio" name="importMode" value="replace"> <span>현재 열려 있는 프로젝트 덮어쓰기</span></label>
+      </div>
+    </fieldset>
+    <label class="btn btn-outline btn-sm file-btn">백업 파일 선택<input type="file" class="sr-file" id="importInput" accept=".json,application/json" aria-describedby="importErr"></label>
+    <p class="slot-file" id="importFile"></p>
+    <p class="field-error" id="importErr" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-outline" data-close>취소</button>
+      <button type="button" class="btn btn-ink" id="importApply" disabled>불러오기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 인쇄 전용 최종 승인서 -->
+<section id="printSheet" aria-hidden="true"></section>
+
+<script src="core.js"></script>
+<script src="sample.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

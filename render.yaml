@@ -1,0 +1,23 @@
+databases:
+  - name: siancheck-db
+    databaseName: siancheck
+    user: siancheck
+    plan: free
+
+services:
+  - type: web
+    name: siancheck
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.18.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: siancheck-db
+          property: connectionString
+      - key: ADMIN_TOKEN
+        generateValue: true

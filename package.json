@@ -1,0 +1,14 @@
+{
+  "name": "siancheck-launch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SIANCHECK launch site: KO/EN landing page, no-login design review sandbox and free trial waitlist",
+  "engines": { "node": ">=22.0.0" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/server.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

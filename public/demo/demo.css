@@ -1,0 +1,37 @@
+/* 공개 체험판 추가 스타일: 상단 안내 바와 4단 요금 모달 */
+.demo-bar { height: 36px; display: flex; align-items: center; gap: 16px; padding: 0 18px; background: var(--ink); color: #fff; font-size: 13px; line-height: 20px; white-space: nowrap; }
+.demo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.demo-bar a { margin-left: auto; color: #fff; font-weight: 700; text-underline-offset: 3px; }
+.demo-lang { display: inline-flex; gap: 2px; }
+.demo-lang button { height: 26px; min-width: 30px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: #D4D4D8; font-size: 12px; font-weight: 700; }
+.demo-lang button[aria-pressed="true"] { background: #fff; color: var(--ink); }
+.demo-bar :focus-visible { outline-color: #fff; }
+#app { height: calc(100vh - 36px); height: calc(100dvh - 36px); }
+
+.modal-pricing { max-width: 900px; }
+.tiers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.tier { padding: 16px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.tier.best { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.tier h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 20px; }
+.tier .best-tag { padding: 0 6px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 11px; line-height: 18px; }
+.tier .price { margin: 8px 0 0; white-space: nowrap; }
+.tier .price-sub { margin: 2px 0 10px; min-height: 40px; font-size: 12px; }
+.tier ul { margin: 0; padding: 0; list-style: none; }
+.tier li { padding: 7px 0; border-top: 1px solid var(--line); }
+.tier-terms { margin: 16px 0 0; color: var(--sub); }
+.tier-terms strong { color: var(--text); }
+.modal-pricing .modal-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+
+@media (max-width: 760px) {
+  .demo-bar { gap: 8px; padding: 0 12px; font-size: 12px; }
+  .demo-more { display: none; }
+  #app { height: auto; min-height: calc(100dvh - 36px); }
+  .tiers { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tier { padding: 12px 14px; }
+  .tier .price { margin-top: 2px; }
+  .tier .price-sub { min-height: 0; margin-bottom: 8px; }
+}
+@media print { .demo-bar { display: none !important; } }
+/* 영문 승인서는 답글 열을 넓혀 예시 프로젝트가 A4 한 쪽에 들어가게 한다 */
+html[lang="en"] #printSheet td:nth-child(6) { width: 30%; }
+html[lang="en"] #printSheet dl { grid-template-columns: 32mm 1fr; }
