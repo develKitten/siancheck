@@ -14,6 +14,7 @@
   const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
   const MAX_PROJECTS = 15;
   const MAX_VERSIONS = 6;
+  const MAX_BODY_LEN = 2000;
   const LABEL = {
     role: { client: '클라이언트', designer: '디자이너' },
     priority: { required: '필수 수정', suggestion: '검토 제안' },
@@ -23,6 +24,7 @@
   const MSG = {
     authorEmpty: '작성자 이름을 입력해 주세요.',
     bodyEmpty: '요청 내용을 입력해 주세요.',
+    bodyTooLong: '2,000자 이하로 입력해 주세요.',
     replyEmpty: '답글 내용을 입력해 주세요.',
     replyAuthorEmpty: '답글 작성자 이름을 입력해 주세요.',
     approverEmpty: '승인자 이름을 입력해 주세요.',
@@ -87,6 +89,33 @@
   };
   const SAMPLE_CLIENT_RE = /\((가상 클라이언트|sample client)\)/i;
   const SAMPLE_AGENCY_RE = /\((가상 에이전시|sample agency)\)/i;
+  const _graphemeSeg = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+  function countGraphemes(str) {
+    const s = String(str || '');
+    if (!s) return 0;
+    if (_graphemeSeg) {
+      let n = 0;
+      for (const _ of _graphemeSeg.segment(s)) n++;
+      return n;
+    }
+    return Array.from(s).length;
+  }
+  function safeSlice(str, max) {
+    const s = String(str || '');
+    if (countGraphemes(s) <= max) return s;
+    if (_graphemeSeg) {
+      let out = '', n = 0;
+      for (const seg of _graphemeSeg.segment(s)) {
+        if (n >= max) break;
+        out += seg.segment;
+        n++;
+      }
+      return out;
+    }
+    return Array.from(s).slice(0, max).join('');
+  }
 
   function initialState(sample) {
     const s = clone(sample);
@@ -340,12 +369,20 @@
   }
   const findPin = (state, id) => state.pins.find(p => p.id === id) || null;
   const openRequiredCount = state => state.pins.filter(p => p.status !== 'resolved' && p.priority === 'required').length;
+  const openRequiredCountInVersion = (state, v) => state.pins.filter(p => p.version === v && p.status !== 'resolved' && p.priority === 'required').length;
+  function approvalPinSignature(state, version) {
+    const v = state && state.versions && state.versions[version];
+    const vPart = v ? [version, v.fileName || '', v.width || 0, v.height || 0, v.uploadedAtIso || v.uploadedAtKst || ''].join('|') : String(version || '');
+    const pinParts = byNumber((state && state.pins) || []).map(p => [p.id, p.version, p.status, p.priority, p.body, p.editedAtIso || '', (p.replies || []).length].join('\x1f'));
+    return vPart + '##' + pinParts.join('\x1e');
+  }
   const isLocked = state => !!state.approval && state.approval.status === 'approved';
 
   function validatePinInput(input) {
     const e = {};
     if (isBlank(input.author)) e.author = MSG.authorEmpty;
     if (isBlank(input.body)) e.body = MSG.bodyEmpty;
+    else if (countGraphemes(input.body.trim()) > MAX_BODY_LEN) e.body = MSG.bodyTooLong;
     return e;
   }
   function addPin(state, input, now) {
@@ -372,6 +409,7 @@
     const errors = {};
     if (isBlank(input.author)) errors.author = MSG.replyAuthorEmpty;
     if (isBlank(input.body)) errors.body = MSG.replyEmpty;
+    else if (countGraphemes(input.body.trim()) > MAX_BODY_LEN) errors.body = MSG.bodyTooLong;
     if (Object.keys(errors).length) return { errors };
     const at = now || new Date();
     const reply = {
@@ -389,6 +427,7 @@
     const rep = (pin.replies || []).find(r => r.id === replyId);
     if (!rep) throw new Error('no reply');
     if (isBlank(body)) return { errors: { body: MSG.replyEmpty } };
+    if (countGraphemes(body.trim()) > MAX_BODY_LEN) return { errors: { body: MSG.bodyTooLong } };
     const at = now || new Date();
     rep.body = body.trim();
     rep.editedAtKst = kst(at, false);
@@ -409,12 +448,14 @@
     if (!pin) throw new Error('no pin');
     const errors = {};
     if (!input || isBlank(input.body)) errors.body = MSG.bodyEmpty;
+    else if (countGraphemes(input.body.trim()) > MAX_BODY_LEN) errors.body = MSG.bodyTooLong;
     if (Object.keys(errors).length) return { errors };
     const at = now || new Date();
     pin.body = input.body.trim();
     if (input.priority === 'required' || input.priority === 'suggestion') pin.priority = input.priority;
     pin.editedAtKst = kst(at, false);
     pin.editedAtIso = at.toISOString();
+    pin.rev = (pin.rev || 0) + 1;
     return { pin };
   }
   function setStatus(state, pinId, status) {
@@ -478,13 +519,14 @@
     });
     return { approval: state.approval };
   }
-  function unlock(state, reason, now) {
+  function unlock(state, reason, now, by) {
     const prev = state.approval;
     const at = now || new Date();
     if (!Array.isArray(state.approvalHistory)) state.approvalHistory = [];
     if (prev && prev.status === 'approved') {
       state.approvalHistory.push({
         type: 'unlocked', previousId: prev.id, version: prev.version,
+        by: String(by || '').trim().slice(0, 60),
         reason: String(reason || '').trim().slice(0, 300),
         atKst: kst(at, true), atIso: at.toISOString()
       });
@@ -564,6 +606,56 @@
     const okType = !file.type || ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
     if (!okExt || !okType) return MSG.uploadType;
     if (file.size > MAX_UPLOAD_BYTES) return MSG.uploadSize;
+    return null;
+  }
+  function validateImageBytes(bytes, fileName, declaredType) {
+    if (!bytes || bytes.length < 12) return '손상되었거나 지원하지 않는 이미지 파일입니다. (PNG, JPG, WebP 원본 파일만 지원)';
+    let realFmt = null;
+    // PNG: 8-byte signature + valid chunk sequence ending with IEND
+    if (bytes.length >= 33 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47 &&
+        bytes[4] === 0x0D && bytes[5] === 0x0A && bytes[6] === 0x1A && bytes[7] === 0x0A) {
+      let off = 8, sawIHDR = false, sawIDAT = false, sawIEND = false;
+      while (off + 12 <= bytes.length) {
+        const len = ((bytes[off] << 24) >>> 0) + (bytes[off + 1] << 16) + (bytes[off + 2] << 8) + bytes[off + 3];
+        const t0 = bytes[off + 4], t1 = bytes[off + 5], t2 = bytes[off + 6], t3 = bytes[off + 7];
+        const nextOff = off + 12 + len;
+        if (nextOff > bytes.length || nextOff <= off) break;
+        if (t0 === 0x49 && t1 === 0x48 && t2 === 0x44 && t3 === 0x52) sawIHDR = true;
+        else if (t0 === 0x49 && t1 === 0x44 && t2 === 0x41 && t3 === 0x54) sawIDAT = true;
+        else if (t0 === 0x49 && t1 === 0x45 && t2 === 0x4E && t3 === 0x44) { sawIEND = true; break; }
+        off = nextOff;
+      }
+      if (!sawIHDR || !sawIDAT || !sawIEND) return '손상되거나 잘린 PNG 이미지입니다. 완전한 원본 이미지를 선택해 주세요.';
+      realFmt = 'png';
+    } else if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) {
+      // JPEG: SOI + trailing EOI (FF D9)
+      let hasEoi = false;
+      const startScan = Math.max(2, bytes.length - 32);
+      for (let i = bytes.length - 2; i >= startScan; i--) {
+        if (bytes[i] === 0xFF && bytes[i + 1] === 0xD9) { hasEoi = true; break; }
+      }
+      if (!hasEoi) return '손상되거나 잘린 JPG 이미지입니다. 완전한 원본 이미지를 선택해 주세요.';
+      realFmt = 'jpeg';
+    } else if (bytes.length >= 16 &&
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+      // WebP: RIFF + valid LE length + WEBP
+      const riffLen = ((bytes[4]) | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)) >>> 0;
+      if (riffLen + 8 > bytes.length) return '손상되거나 잘린 WebP 이미지입니다. 완전한 원본 이미지를 선택해 주세요.';
+      realFmt = 'webp';
+    }
+    if (!realFmt) return '손상되었거나 지원하지 않는 이미지 파일입니다. (PNG, JPG, WebP 원본 파일만 지원)';
+    if (fileName) {
+      const lower = String(fileName).toLowerCase();
+      const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : '';
+      const extFmt = ext === 'png' ? 'png' : (ext === 'jpg' || ext === 'jpeg') ? 'jpeg' : ext === 'webp' ? 'webp' : '';
+      if (extFmt && extFmt !== realFmt) return '파일 확장자와 실제 이미지 형식이 일치하지 않습니다.';
+    }
+    if (declaredType) {
+      const dt = String(declaredType).toLowerCase();
+      const typeFmt = dt === 'image/png' ? 'png' : dt === 'image/jpeg' ? 'jpeg' : dt === 'image/webp' ? 'webp' : '';
+      if (typeFmt && typeFmt !== realFmt) return '파일 확장자와 실제 이미지 형식이 일치하지 않습니다.';
+    }
     return null;
   }
 
@@ -655,12 +747,12 @@
   }
 
   return {
-    SCHEMA, WORKSPACE_SCHEMA, BACKUP_FORMAT, WORKSPACE_BACKUP_FORMAT, MAX_UPLOAD_BYTES, MAX_PROJECTS, MAX_VERSIONS, LABEL, MSG, CSV_HEADER,
-    kst, utc, formatTime, clampPct, fmtPct, fmtXY, clone, isBlank, isValidEmail, isVersionId, versionKeys, addVersion, removeVersion, initialState, makeProjectId, createBlankProject,
+    SCHEMA, WORKSPACE_SCHEMA, BACKUP_FORMAT, WORKSPACE_BACKUP_FORMAT, MAX_UPLOAD_BYTES, MAX_PROJECTS, MAX_VERSIONS, MAX_BODY_LEN, LABEL, MSG, CSV_HEADER,
+    kst, utc, formatTime, clampPct, fmtPct, fmtXY, clone, isBlank, isValidEmail, countGraphemes, safeSlice, isVersionId, versionKeys, addVersion, removeVersion, initialState, makeProjectId, createBlankProject,
     promoteSyntheticProject, updateProjectMeta, clearPins, initialWorkspace, migrateWorkspace,
     addProjectToWorkspace, removeProjectFromWorkspace,
     pinsInScope, openPinsInVersion, openPinsBeforeVersion, counts, sortPins, byNumber, sortPinsBy, filterPins,
-    findPin, openRequiredCount, isLocked, validatePinInput, addPin, updatePin, addReply, updateReply, deleteReply, setStatus, deletePin, restorePin, movePin,
-    approve, unlock, csvCell, toCSV, formatShareSummary, validateUploadMeta, validateState, checkApprovalConsistency, makeBackup, makeWorkspaceBackup, parseBackup
+    findPin, openRequiredCount, openRequiredCountInVersion, approvalPinSignature, isLocked, validatePinInput, addPin, updatePin, addReply, updateReply, deleteReply, setStatus, deletePin, restorePin, movePin,
+    approve, unlock, csvCell, toCSV, formatShareSummary, validateUploadMeta, validateImageBytes, validateState, checkApprovalConsistency, makeBackup, makeWorkspaceBackup, parseBackup
   };
 });

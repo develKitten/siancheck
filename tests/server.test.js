@@ -557,3 +557,104 @@ test('코어 회귀 검증: 최신순 시각 정렬, EN 샘플 메타 정리, �
   assert.equal(del.status, 200);
   assert.equal((await del.json()).state.pins[0].replies.length, 0);
 });
+
+test('P0/P1 통합 회귀: 손상 PNG·위장 GIF 차단, 동시 승인/편집 409 충돌, 그래핌 한도, SSE 중복 제거', async t => {
+  const Core = require('../public/demo/core.js');
+  // 1) 정상 1x1 PNG vs IEND 잘린 PNG vs .png 위장 42B GIF
+  const validPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const validPngBuf = Buffer.from(validPngB64, 'base64');
+  assert.equal(Core.validateImageBytes(validPngBuf, 'ok.png', 'image/png'), null);
+  const truncPngBuf = validPngBuf.subarray(0, validPngBuf.length - 16);
+  assert.ok(Core.validateImageBytes(truncPngBuf, 'trunc.png', 'image/png'));
+  const gifBuf = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  assert.ok(Core.validateImageBytes(gifBuf, 'disguised.png', 'image/png'));
+
+  // 2) 그래핌 안전 2,000자 제한 & 복합 이모지 보존
+  const longText = '가'.repeat(2000) + '👩🏽‍💻끝';
+  assert.equal(Core.countGraphemes(longText), 2002);
+  assert.ok(Core.validatePinInput({ author: 'Kim', body: longText }).body);
+  const sliced = Core.safeSlice('가'.repeat(1999) + '👩🏽‍💻끝', 2000);
+  assert.ok(sliced.endsWith('👩🏽‍💻'));
+
+  // 3) 라이브 룸 서버: 손상 PNG 업로드 400 차단, 동시 편집 409 충돌, 동일 버전 승인 409 충돌, SSE sid 중복 제거
+  const s = await boot(t);
+  const st = Core.createBlankProject({ name: 'Concurrency Audit' }).state;
+  const p1 = Core.addPin(st, { x: 20, y: 20, version: 'v2', author: 'Kim', role: 'designer', priority: 'required', body: 'Initial text' }).pin;
+  const createRes = await s.post('/api/rooms', { state: st, images: {} });
+  assert.equal(createRes.status, 201);
+  const { roomId, editKey, revision: initRev } = await createRes.json();
+
+  // 손상된 PNG 업로드는 HTTP 400으로 거부
+  const badAsset = await s.post(`/api/rooms/${roomId}/assets/v2`, {
+    editKey, fileName: 'trunc.png', dataUrl: 'data:image/png;base64,' + truncPngBuf.toString('base64'), width: 1, height: 1
+  });
+  assert.equal(badAsset.status, 400);
+  // 정상 PNG 업로드는 HTTP 200
+  const okAsset = await s.post(`/api/rooms/${roomId}/assets/v2`, {
+    editKey, fileName: 'ok.png', dataUrl: 'data:image/png;base64,' + validPngB64, width: 1, height: 1
+  });
+  assert.equal(okAsset.status, 200);
+  const afterAsset = await okAsset.json();
+
+  // 동시 편집 충돌: A가 먼저 저장 → B가 옛 baseBody로 저장 시 409 CONFLICT_PIN_EDIT
+  const editA = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'pc-1',
+    payload: { pinId: p1.id, body: '32px 유지', priority: 'required', baseBody: 'Initial text', basePriority: 'required', baseRev: 0 }
+  });
+  assert.equal(editA.status, 200);
+  const editB = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'mob-1',
+    payload: { pinId: p1.id, body: '28px 변경', priority: 'required', baseBody: 'Initial text', basePriority: 'required', baseRev: 0 }
+  });
+  assert.equal(editB.status, 409);
+  const editBBody = await editB.json();
+  assert.equal(editBBody.error, 'CONFLICT_PIN_EDIT');
+  assert.equal(editBBody.pin.body, '32px 유지');
+
+  // 동일 버전 승인 경합: 승인창 스냅샷 후 새 필수 핀 추가 → 구 스냅샷으로 승인 제출 시 409 CONFLICT_APPROVAL_STALE
+  const snapState = editBBody.state;
+  const snapRev = editBBody.revision;
+  const snapSig = Core.approvalPinSignature(snapState, 'v2');
+  const addNew = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'addPin', editKey, clientSid: 'pc-1',
+    payload: { x: 40, y: 40, version: 'v2', author: 'Lee', role: 'designer', priority: 'required', body: 'Late urgent fix' }
+  });
+  assert.equal(addNew.status, 200);
+  const staleApprove = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'approve', clientSid: 'mob-1',
+    payload: { version: 'v2', name: 'Client', expectedRevision: snapRev, expectedPinSig: snapSig }
+  });
+  assert.equal(staleApprove.status, 409);
+  const staleBody = await staleApprove.json();
+  assert.equal(staleBody.error, 'CONFLICT_APPROVAL_STALE');
+  assert.equal(staleBody.state.approval.status, 'pending');
+
+  // 최신 스냅샷으로 재동의 제출 시 200 승인 성공
+  const freshApprove = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'approve', clientSid: 'mob-1',
+    payload: { version: 'v2', name: 'Client', expectedRevision: staleBody.revision, expectedPinSig: Core.approvalPinSignature(staleBody.state, 'v2') }
+  });
+  assert.equal(freshApprove.status, 200);
+  assert.equal((await freshApprove.json()).state.approval.status, 'approved');
+
+  // 잠금 해제 시 해제자(by)와 사유가 감사 이력에 기록됨
+  const unl = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'unlock', editKey, clientSid: 'pc-1',
+    payload: { reason: 'Client requested headline tweak', by: 'Park Designer' }
+  });
+  assert.equal(unl.status, 200);
+  const unlState = (await unl.json()).state;
+  assert.equal(unlState.approvalHistory[unlState.approvalHistory.length - 1].by, 'Park Designer');
+
+  // SSE 동일 sid 재연결 시 접속자 수 중복 집계 없음 (viewers === 1)
+  const roomUrl = (await s.get(`/api/rooms/${roomId}`)).url.replace(/\?.*$/, '');
+  const ac1 = new AbortController(), ac2 = new AbortController();
+  const sse1 = await fetch(roomUrl + '/events?sid=same-sid-1', { signal: ac1.signal });
+  assert.equal(sse1.status, 200);
+  const sse2 = await fetch(roomUrl + '/events?sid=same-sid-1', { signal: ac2.signal });
+  assert.equal(sse2.status, 200);
+  const reader2 = sse2.body.getReader();
+  const chunk = new TextDecoder().decode((await reader2.read()).value);
+  assert.match(chunk, /"viewers":1/);
+  ac1.abort(); ac2.abort();
+});

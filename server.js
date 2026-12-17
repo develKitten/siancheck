@@ -168,7 +168,7 @@ const slug = v => text(v).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/
 const readUtm = b => ({ source: slug(b.utm_source) || 'direct', medium: slug(b.utm_medium), campaign: slug(b.utm_campaign) });
 const readLang = b => b.lang === 'en' ? 'en' : 'ko';
 
-function parseDataUrl(dataUrl) {
+function parseDataUrl(dataUrl, fileName) {
   if (typeof dataUrl !== 'string') throw new HttpError(400, 'INVALID_IMAGE');
   const m = DATA_URL_RE.exec(dataUrl);
   if (!m) throw new HttpError(400, 'INVALID_IMAGE');
@@ -176,6 +176,8 @@ function parseDataUrl(dataUrl) {
   const b64 = m[2].replace(/\s+/g, '');
   const raw = Buffer.from(b64, 'base64');
   if (!raw.length || raw.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'IMAGE_TOO_LARGE');
+  const structErr = Core.validateImageBytes(raw, fileName || '', mime);
+  if (structErr) throw new HttpError(400, 'INVALID_IMAGE_STRUCTURE', { message: structErr });
   return { mime, b64, bytes: raw.length };
 }
 
@@ -213,15 +215,26 @@ function createServer(options) {
   const digest = v => crypto.createHash('sha256').update(String(v)).digest();
   const shaHex = v => crypto.createHash('sha256').update(String(v)).digest('hex');
 
-  // 실시간 SSE 스트림 관리 (roomId -> Set<res>)
+  // 실시간 SSE 스트림 관리 (roomId -> Set<{res, sid}>)
   const roomStreams = new Map();
-  const viewerCount = id => (roomStreams.get(id) ? roomStreams.get(id).size : 0);
+  const viewerCount = id => {
+    const set = roomStreams.get(id);
+    if (!set || !set.size) return 0;
+    const sids = new Set();
+    let anon = 0;
+    for (const entry of set) {
+      if (entry.sid) sids.add(entry.sid);
+      else anon++;
+    }
+    return sids.size + anon;
+  };
   function broadcastRoom(id, eventName, payload) {
     const set = roomStreams.get(id);
     if (!set || !set.size) return;
     const msg = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const res of set) {
-      try { if (!res.destroyed && !res.writableEnded) res.write(msg); } catch (e) { set.delete(res); }
+    for (const entry of set) {
+      const res = entry.res;
+      try { if (!res.destroyed && !res.writableEnded) res.write(msg); } catch (e) { set.delete(entry); }
     }
   }
   function checkEditKey(room, key) {
@@ -264,7 +277,7 @@ function createServer(options) {
       for (const vid of Core.versionKeys(state)) {
         const ver = state.versions[vid];
         if (ver.source === 'upload' && imgs[vid]) {
-          assets[vid] = parseDataUrl(imgs[vid]);
+          assets[vid] = parseDataUrl(imgs[vid], ver.fileName);
           ver.source = 'remote';
           ver.src = `/api/rooms/${roomId}/assets/${vid}?r=1`;
         } else if (ver.source === 'upload') {
@@ -306,18 +319,29 @@ function createServer(options) {
       });
       if (!roomStreams.has(roomId)) roomStreams.set(roomId, new Set());
       const set = roomStreams.get(roomId);
-      set.add(res);
-      res.write(`event: hello\ndata: ${JSON.stringify({ revision: room.revision, viewers: set.size })}\n\n`);
-      broadcastRoom(roomId, 'presence', { viewers: set.size });
+      const sid = text(url.searchParams.get('sid')).slice(0, 40);
+      if (sid) {
+        for (const prev of Array.from(set)) {
+          if (prev.sid === sid) {
+            set.delete(prev);
+            try { if (!prev.res.destroyed && !prev.res.writableEnded) prev.res.end(); } catch (e) {}
+          }
+        }
+      }
+      const entry = { res, sid };
+      set.add(entry);
+      const vCount = viewerCount(roomId);
+      res.write(`event: hello\ndata: ${JSON.stringify({ revision: room.revision, viewers: vCount })}\n\n`);
+      broadcastRoom(roomId, 'presence', { viewers: vCount });
       const hb = setInterval(() => {
         try { if (!res.destroyed && !res.writableEnded) res.write(': ping\n\n'); } catch (e) { clearInterval(hb); }
       }, 25000);
       hb.unref();
       req.on('close', () => {
         clearInterval(hb);
-        set.delete(res);
+        set.delete(entry);
         if (!set.size) roomStreams.delete(roomId);
-        else broadcastRoom(roomId, 'presence', { viewers: set.size });
+        else broadcastRoom(roomId, 'presence', { viewers: viewerCount(roomId) });
       });
       return;
     }
@@ -343,12 +367,12 @@ function createServer(options) {
       if (!checkEditKey(room, body.editKey || req.headers['x-edit-key'])) throw new HttpError(403, 'FORBIDDEN');
       if (Core.isLocked(room.state)) throw new HttpError(409, 'LOCKED');
       if (!room.state.versions[assetVid]) throw new HttpError(400, 'UNKNOWN_VERSION');
-      const parsed = parseDataUrl(body.dataUrl);
+      const fileName = text(body.fileName).slice(0, 120) || (assetVid + '.png');
+      const parsed = parseDataUrl(body.dataUrl, fileName);
       await store.putRoomAsset(roomId, assetVid, parsed.mime, parsed.b64);
       const nextRev = room.revision + 1;
       const w = Number(body.width) > 0 && Number(body.width) <= 20000 ? Math.round(Number(body.width)) : 864;
       const h = Number(body.height) > 0 && Number(body.height) <= 40000 ? Math.round(Number(body.height)) : 1152;
-      const fileName = text(body.fileName).slice(0, 120) || (assetVid + '.png');
       const now = new Date();
       room.state.versions[assetVid] = Object.assign({}, room.state.versions[assetVid], {
         source: 'remote', fileName, width: w, height: h,
@@ -410,7 +434,17 @@ function createServer(options) {
           if (!canEdit && (!clientSid || rep.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
           Core.deleteReply(st, p.pinId, p.replyId);
         } else if (act === 'updatePin') {
-          requireOwnOrEditor(p.pinId);
+          const existing = Core.findPin(st, p.pinId);
+          if (!existing) return json(req, res, 409, { ok: false, error: 'CONFLICT_PIN_DELETED', revision: room.revision, state: st });
+          if (!canEdit && (!clientSid || existing.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
+          if (!p.force) {
+            const bodyDiff = p.baseBody !== undefined && existing.body !== p.baseBody;
+            const priDiff = p.basePriority !== undefined && existing.priority !== p.basePriority;
+            const revDiff = p.baseRev !== undefined && (existing.rev || 0) !== Number(p.baseRev);
+            if (bodyDiff || priDiff || revDiff) {
+              return json(req, res, 409, { ok: false, error: 'CONFLICT_PIN_EDIT', pin: existing, revision: room.revision, state: st });
+            }
+          }
           const resUp = Core.updatePin(st, p.pinId, p, new Date());
           if (resUp.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resUp.errors });
         } else if (act === 'setStatus') {
@@ -426,11 +460,17 @@ function createServer(options) {
           if (!canEdit && (!clientSid || !p.pin || p.pin.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
           if (p.pin) Core.restorePin(st, p.pin, p.index);
         } else if (act === 'approve') {
+          const targetVer = (Core.isVersionId(p.version) && st.versions[p.version]) ? p.version : 'v2';
+          const staleRev = p.expectedRevision != null && Number(p.expectedRevision) !== room.revision;
+          const staleSig = typeof p.expectedPinSig === 'string' && p.expectedPinSig !== Core.approvalPinSignature(st, targetVer);
+          if (staleRev || staleSig) {
+            return json(req, res, 409, { ok: false, error: 'CONFLICT_APPROVAL_STALE', revision: room.revision, state: st });
+          }
           const resAp = Core.approve(st, p, new Date());
           if (resAp.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resAp.errors });
         } else if (act === 'unlock') {
           if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
-          Core.unlock(st, p.reason, new Date());
+          Core.unlock(st, p.reason, new Date(), p.by);
         } else if (act === 'updateProject') {
           if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
           const resPj = Core.updateProjectMeta(st, p, new Date(), []);
@@ -455,7 +495,7 @@ function createServer(options) {
       }
 
       const updated = await store.updateRoomState(roomId, st);
-      broadcastRoom(roomId, 'update', { revision: updated.revision, state: updated.state, viewers: viewerCount(roomId) });
+      broadcastRoom(roomId, 'update', { revision: updated.revision, state: updated.state, viewers: viewerCount(roomId), actorSid: clientSid || '' });
       return json(req, res, 200, { ok: true, revision: updated.revision, state: updated.state });
     }
 
@@ -477,7 +517,10 @@ function createServer(options) {
     } catch (e) {
       throw new HttpError(502, 'FIGMA_UNREACHABLE');
     }
-    if (apiRes.status === 403 || apiRes.status === 401) throw new HttpError(401, 'FIGMA_AUTH_FAILED');
+    if (apiRes.status === 401) throw new HttpError(401, 'FIGMA_AUTH_401');
+    if (apiRes.status === 403) throw new HttpError(403, 'FIGMA_FORBIDDEN_403');
+    if (apiRes.status === 404) throw new HttpError(404, 'FIGMA_FILE_NOT_FOUND');
+    if (apiRes.status === 429) throw new HttpError(429, 'FIGMA_RATE_429');
     if (!apiRes.ok) throw new HttpError(502, 'FIGMA_API_ERROR');
     const data = await apiRes.json();
     const imgUrl = data && data.images && data.images[parsed.nodeId];
