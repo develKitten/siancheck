@@ -235,6 +235,172 @@ test('SSR 영어 현지화: ?lang=en 및 영문 Accept-Language 요청 시 원�
   assert.match(koHeader, /카톡 시안 피드백 지옥/);
 });
 
+// ---------- 검색 노출과 링크 미리보기 ----------
+const ORIGIN = 'https://siancheck.onrender.com';
+const HANGUL = /[가-힣]/;
+const ROOM_NOINDEX = 'noindex, nofollow, noarchive';
+const decode = s => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+function readHead(html) {
+  const head = html.slice(0, html.indexOf('</head>')), meta = {}, hreflang = {};
+  for (const [, key, value] of head.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]*)">/g)) {
+    assert.ok(!(key in meta), '중복 메타 ' + key);
+    meta[key] = decode(value);
+  }
+  for (const [, lang, href] of head.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)) hreflang[lang] = href;
+  return { head, meta, hreflang, title: decode(/<title>([^<]*)<\/title>/.exec(head)[1]), canonical: (/<link rel="canonical" href="([^"]+)">/.exec(head) || [])[1] };
+}
+const readLd = html => {
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(m => JSON.parse(m[1]));
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]['@context'], 'https://schema.org');
+  return Object.fromEntries(blocks[0]['@graph'].map(node => [node['@type'], node]));
+};
+
+test('SEO 파일: robots.txt, sitemap.xml, llms.txt, site.webmanifest', async t => {
+  const s = await boot(t);
+  const read = async (url, type) => { const r = await s.get(url); assert.equal(r.status, 200, url); assert.equal(r.headers.get('content-type'), type); return r.text(); };
+  const robots = (await read('/robots.txt', 'text/plain; charset=utf-8')).split(/\r?\n/);
+  for (const line of ['User-agent: *', 'Allow: /', 'Allow: /demo', 'Disallow: /api/', 'Disallow: /r/', `Sitemap: ${ORIGIN}/sitemap.xml`]) assert.ok(robots.includes(line), line);
+
+  const xml = await read('/sitemap.xml', 'application/xml; charset=utf-8');
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset [^>]*xmlns:xhtml="http:\/\/www\.w3\.org\/1999\/xhtml">/);
+  assert.doesNotMatch(xml, /&(?!amp;)/);
+  const entries = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map(m => m[1]);
+  assert.deepEqual(entries.map(e => [/<loc>(.*?)<\/loc>/.exec(e)[1], /<priority>(.*?)<\/priority>/.exec(e)[1]]), [[ORIGIN + '/', '1.0'], [ORIGIN + '/?lang=en', '0.9'], [ORIGIN + '/demo', '0.8'], [ORIGIN + '/demo?lang=en', '0.8']]);
+  for (const [i, e] of entries.entries()) {
+    const day = /<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/.exec(e)[1];
+    assert.ok(new Date(day) <= new Date(), day);
+    assert.match(e, /<changefreq>weekly<\/changefreq>/);
+    const base = ORIGIN + (i < 2 ? '/' : '/demo');
+    assert.deepEqual([...e.matchAll(/<xhtml:link rel="alternate" hreflang="([^"]+)" href="([^"]+)"\/>/g)].map(m => [m[1], m[2]]), [['ko', base], ['en', base + '?lang=en'], ['x-default', base]]);
+  }
+
+  const llms = await read('/llms.txt', 'text/plain; charset=utf-8');
+  for (const part of ['# SIANCHECK (시안체크)', `${ORIGIN}/)`, `${ORIGIN}/?lang=en`, `${ORIGIN}/demo)`, '0원 | $0', '14,000원 | $12', '29,000원 | $24', '59,000원 | $49', 'V1 to V6', 'Figma', 'CSV']) assert.ok(llms.includes(part), part);
+
+  const manifest = JSON.parse(await read('/site.webmanifest', 'application/manifest+json; charset=utf-8'));
+  assert.deepEqual([manifest.start_url, manifest.display, manifest.theme_color, manifest.background_color], ['/', 'standalone', '#0F172A', '#FFFFFF']);
+  assert.ok(manifest.name && manifest.short_name && manifest.description);
+  for (const icon of manifest.icons) {
+    const r = await s.get(icon.src);
+    assert.equal(r.status, 200, icon.src);
+    assert.equal(r.headers.get('content-type'), icon.type);
+  }
+  assert.match((await s.get('/')).headers.get('content-security-policy'), /manifest-src 'self'/);
+});
+
+test('SEO 이미지: OG 카드와 아이콘은 선언한 크기의 PNG', async t => {
+  const s = await boot(t);
+  for (const [url, w, h] of [['/assets/og-ko.png', 1200, 630], ['/assets/og-en.png', 1200, 630], ['/assets/icon-192.png', 192, 192], ['/assets/icon-512.png', 512, 512], ['/assets/apple-touch-icon.png', 180, 180]]) {
+    const r = await s.get(url);
+    assert.equal(r.status, 200, url);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    const png = Buffer.from(await r.arrayBuffer());
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [w, h], url);
+    assert.ok(png.length < 1024 * 1024, url);
+  }
+});
+
+test('SEO 메타: KO/EN 랜딩과 샌드박스의 canonical, hreflang, OG, Twitter 태그', async t => {
+  const s = await boot(t);
+  for (const route of ['/', '/demo']) for (const lang of ['ko', 'en']) {
+    const en = lang === 'en', name = route + ' ' + lang;
+    const r = await s.get(route + (en ? '?lang=en' : ''));
+    assert.equal(r.headers.get('vary'), 'Accept-Language, Accept-Encoding');
+    assert.equal(r.headers.get('x-robots-tag'), null);
+    const html = await r.text(), h = readHead(html);
+    const ko = ORIGIN + route, self = en ? ko + '?lang=en' : ko;
+    assert.match(html, new RegExp(`<html lang="${lang}">`));
+    assert.equal(h.canonical, self, name);
+    assert.deepEqual(h.hreflang, { ko, en: ko + '?lang=en', 'x-default': ko });
+    assert.equal(h.meta.robots, 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+    assert.equal(h.meta['theme-color'], '#0F172A');
+    const expected = {
+      'og:type': 'website', 'og:site_name': en ? 'SIANCHECK' : '시안체크 | SIANCHECK', 'og:locale': en ? 'en_US' : 'ko_KR', 'og:locale:alternate': en ? 'ko_KR' : 'en_US',
+      'og:url': self, 'og:title': h.title, 'og:description': h.meta.description, 'og:image': `${ORIGIN}/assets/og-${lang}.png`, 'og:image:width': '1200', 'og:image:height': '630',
+      'twitter:card': 'summary_large_image', 'twitter:title': h.title, 'twitter:description': h.meta.description, 'twitter:image': `${ORIGIN}/assets/og-${lang}.png`, 'twitter:image:alt': h.meta['og:image:alt']
+    };
+    for (const [key, value] of Object.entries(expected)) assert.equal(h.meta[key], value, name + ' ' + key);
+    for (const value of [h.title, h.meta.description, h.meta['og:image:alt'], ...(route === '/' ? [h.meta.keywords] : [])]) assert.equal(HANGUL.test(value), !en, name + ' ' + value);
+    if (en) assert.doesNotMatch(h.head, HANGUL);
+    assert.match(h.head, /<link rel="manifest" href="\/site\.webmanifest">/);
+  }
+});
+
+test('SEO 언어 협상: 언어를 밝히지 않는 로봇은 한국어, 304 응답에도 Vary 유지', async t => {
+  const s = await boot(t);
+  // fetch는 Accept-Language를 자동으로 넣으므로 '*'로 언어 무관 요청을 보낸다
+  const bot = await s.get('/', { 'Accept-Language': '*', 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' });
+  assert.equal(readHead(await bot.text()).canonical, ORIGIN + '/');
+  const cached = await s.get('/', { 'Accept-Language': '*', 'If-None-Match': bot.headers.get('etag') });
+  assert.equal(cached.status, 304);
+  assert.equal(cached.headers.get('vary'), 'Accept-Language, Accept-Encoding');
+});
+
+test('SEO 구조화 데이터: 요금과 FAQ가 화면 문구와 일치하고 EN에는 한글 없음', async t => {
+  const s = await boot(t);
+  const source = fs.readFileSync(path.join(APP, 'public', 'index.html'), 'utf8');
+  const faq = [...source.matchAll(/<summary data-en="([^"]*)">([^<]*)<\/summary>\s*<p data-en="([^"]*)">([^<]*)<\/p>/g)];
+  const plans = [...source.matchAll(/<p class="price"><strong data-en="([^"]*)">([^<]*)<\/strong>/g)];
+  assert.equal(faq.length, 3);
+  for (const [lang, currency, prices] of [['ko', 'KRW', ['0', '14000', '29000', '59000']], ['en', 'USD', ['0', '12', '24', '49']]]) {
+    const ld = readLd(await (await s.get(lang === 'en' ? '/?lang=en' : '/')).text());
+    assert.deepEqual(Object.keys(ld).sort(), ['FAQPage', 'Organization', 'SoftwareApplication', 'WebSite']);
+    const offers = ld.SoftwareApplication.offers;
+    assert.deepEqual(offers.map(o => o.price), prices);
+    assert.deepEqual(plans.map(m => m[lang === 'en' ? 1 : 2].replace(/\D/g, '')), prices);
+    assert.ok(offers.every(o => o.priceCurrency === currency));
+    assert.deepEqual(ld.FAQPage.mainEntity.map(q => [q.name, q.acceptedAnswer.text]), faq.map(m => (lang === 'en' ? [m[1], m[3]] : [m[2], m[4]]).map(decode)));
+    assert.equal(HANGUL.test(JSON.stringify(ld)), lang === 'ko');
+  }
+});
+
+test('SEO 비공개 범위: /r/:id와 /api/*는 정상·오류 응답 모두 색인 금지', async t => {
+  const s = await boot(t);
+  for (const url of ['/r/AbCdEf123456', '/r/AbCdEf123456?lang=en', '/r/x', '/api/health', '/api/none', '/api/rooms/AbCdEf123456']) assert.equal((await s.get(url)).headers.get('x-robots-tag'), ROOM_NOINDEX, url);
+  for (const lang of ['ko', 'en']) {
+    const r = await s.get('/r/AbCdEf123456?lang=' + lang);
+    assert.equal(r.status, 200);
+    const h = readHead(await r.text());
+    assert.equal(h.meta.robots, ROOM_NOINDEX);
+    assert.equal(h.canonical, undefined);
+    assert.deepEqual(h.hreflang, {});
+    assert.equal(h.meta['og:url'], undefined);
+    assert.equal(HANGUL.test(h.title + h.meta['og:description']), lang === 'ko');
+  }
+});
+
+test('SEO 환경 변수: PUBLIC_ORIGIN과 검색엔진 소유권 인증 메타', async t => {
+  const dataDir = tempDir();
+  const env = { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: dataDir, PUBLIC_ORIGIN: 'https://www.example.com/', GOOGLE_SITE_VERIFICATION: 'g-code_1', NAVER_SITE_VERIFICATION: 'naver"><script>', BING_SITE_VERIFICATION: 'BING123' };
+  const child = spawn(process.execPath, ['server.js'], { cwd: APP, env });
+  const exited = new Promise(r => child.once('exit', r));
+  t.after(async () => { child.kill(); await exited; removeDir(dataDir); });
+  const port = await new Promise((resolve, reject) => {
+    let out = '';
+    child.stdout.on('data', d => { const m = /port=(\d+)/.exec(out += d); if (m) resolve(m[1]); });
+    child.once('exit', code => reject(new Error('종료 ' + code)));
+  });
+  const read = async url => (await fetch(`http://127.0.0.1:${port}${url}`)).text();
+  for (const url of ['/?lang=ko', '/?lang=en']) {
+    const html = await read(url), { meta } = readHead(html);
+    assert.equal(meta['google-site-verification'], 'g-code_1');
+    assert.equal(meta['naver-site-verification'], 'naver"><script>');
+    assert.ok(html.includes('content="naver&quot;&gt;&lt;script&gt;"'));
+    assert.equal(meta['msvalidate.01'], 'BING123');
+  }
+  for (const url of ['/?lang=ko', '/?lang=en', '/demo', '/demo?lang=en', '/robots.txt', '/sitemap.xml', '/llms.txt']) {
+    const body = await read(url);
+    assert.ok(body.includes('https://www.example.com/') && !body.includes(ORIGIN), url);
+  }
+
+  const s = await boot(t, { publicOrigin: 'example.com' });
+  const fallback = readHead(await (await s.get('/?lang=ko')).text());
+  assert.equal(fallback.canonical, ORIGIN + '/');
+  for (const key of ['google-site-verification', 'naver-site-verification', 'msvalidate.01']) assert.ok(!(key in fallback.meta), key);
+});
+
 test('실시간 클라우드 룸: 생성, 자산 조회, 게스트 권한 격리, SSE 실시간 브로드캐스트', async t => {
   const s = await boot(t);
   const Core = require('../public/demo/core.js');

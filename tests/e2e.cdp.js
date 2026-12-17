@@ -1,6 +1,7 @@
 // 실제 Chrome E2E (headless + DevTools Protocol, 외부 패키지 없음)
 // 실행: node tests/e2e.cdp.js (EVID_DIR로 결과 폴더, CHROME_PATH로 Chrome 경로 지정)
 // 랜딩에 쓰는 제품 화면 다시 만들기: node tests/e2e.cdp.js --assets
+// 링크 미리보기 카드와 PNG 아이콘 다시 만들기: node tests/e2e.cdp.js --og
 'use strict';
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -9,7 +10,8 @@ const path = require('node:path');
 const { createServer } = require('../server.js');
 
 const APP = path.resolve(__dirname, '..');
-const ASSETS = process.argv.includes('--assets');
+const OG = process.argv.includes('--og');
+const ASSETS = OG || process.argv.includes('--assets');
 const EVID = path.resolve(process.env.EVID_DIR || path.join(APP, '..', 'evidence'));
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'siancheck-e2e-'));
@@ -122,6 +124,50 @@ async function makeAssets(page, base) {
     await sleep(200);
     await page.shot(dir, `signoff-${lang}.webp`, { webp: true, clip: { x: 0, y: 0, width: 760, height: 620, scale: 1 } });
     await page.eval(`localStorage.removeItem('siancheck.workspace.v1')`);
+  }
+}
+// 링크 미리보기(OG) 카드 1200×630과 PNG 아이콘. 서비스 화면의 웹폰트와 예시 시안을 그대로 쓴다
+const OG_TEXT = {
+  ko: { word: '시안체크', head: '카톡 시안 피드백 지옥,<br>링크 하나로<br>끝내세요.', sub: '좌표 핀 피드백 · 버전 비교 · 최종 승인서', cta: '로그인 없이 바로 체험', type: '필수 수정', note: '버튼 대비를 높여 주세요', done: 'V2 최종 승인 완료' },
+  en: { word: '', head: 'Stop chasing<br>design feedback<br>in chat.', sub: 'Pinned feedback · Live compare · Sign-off', cta: 'Try it with no login', type: 'Required fix', note: 'Increase the button contrast', done: 'V2 approved' }
+};
+const OG_CSS = `*{box-sizing:border-box;margin:0}html,body{width:1200px;height:630px;overflow:hidden}
+body{position:relative;background:#0F172A;color:#fff;word-break:keep-all;font-family:"Pretendard Variable",Pretendard,sans-serif;-webkit-font-smoothing:antialiased}
+.l{position:absolute;left:68px;top:60px;bottom:60px;width:600px;display:flex;flex-direction:column}
+.b{display:flex;align-items:center;gap:14px;font-size:30px;font-weight:800;letter-spacing:.02em}.b i{width:40px;height:40px;border-radius:9px;background:#fff;display:grid;place-items:center}.b i::after{content:"";width:19px;height:19px;border:4px solid #0F172A;border-radius:50%}.b span{font-size:25px;font-weight:500;letter-spacing:0;color:#CBD5E1}
+h1{margin:auto 0 0;font-size:58px;line-height:1.22;font-weight:800;letter-spacing:-.03em}
+p{margin:26px 0 auto;font-size:27px;font-weight:500;color:#CBD5E1;letter-spacing:-.01em}
+.c{align-self:flex-start;padding:15px 26px;border-radius:10px;background:#fff;color:#0F172A;font-size:25px;font-weight:700}
+.d{position:absolute;left:728px;top:56px;width:404px;height:574px;border-radius:12px 12px 0 0;overflow:hidden;background:#fff}.d img{width:404px;display:block}
+.p{position:absolute;width:50px;height:50px;border-radius:50%;border:4px solid #fff;display:grid;place-items:center;font-size:23px;font-weight:800;box-shadow:0 4px 12px rgba(15,23,42,.35)}
+.k{position:absolute;border-radius:12px;background:#fff;color:#0F172A;box-shadow:0 12px 32px rgba(15,23,42,.35);white-space:nowrap}
+.k b{display:block;font-size:19px;color:#B91C1C}.k em{display:block;margin-top:4px;font-style:normal;font-size:23px;font-weight:600}`;
+async function makeOg(page, base) {
+  const dir = path.join(APP, 'public', 'assets');
+  const size = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const render = async (css, body) => {
+    await page.eval(`(async()=>{document.querySelectorAll('link[href="/landing.css"]').forEach(e=>e.remove());const s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.append(s);document.body.innerHTML=${JSON.stringify(body)};await Promise.all([...document.images].map(i=>i.decode()));await document.fonts.ready})()`);
+    await sleep(600);
+  };
+  await page.send('Page.setBypassCSP', { enabled: true });
+  for (const lang of ['ko', 'en']) {
+    const t = OG_TEXT[lang];
+    await size(1200, 630);
+    await page.goto(base + '/?lang=' + lang);
+    await render(OG_CSS, `<div class="l"><div class="b"><i></i>SIANCHECK<span>${t.word}</span></div><h1>${t.head}</h1><p>${t.sub}</p><div class="c">${t.cta}</div></div>
+      <div class="d"><img src="/demo/assets/sample-v2.jpg"></div>
+      <div class="p" style="left:762px;top:208px;background:#B91C1C">1</div><div class="p" style="left:908px;top:410px;background:#2563EB">2</div>
+      <div class="k" style="left:826px;top:192px;padding:14px 20px"><b>${t.type}</b><em>${t.note}</em></div>
+      <div class="k" style="right:40px;bottom:44px;padding:16px 24px;background:#047857;color:#fff;font-size:25px;font-weight:700">✓ ${t.done}</div>`);
+    await page.shot(dir, `og-${lang}.png`, { clip: { x: 0, y: 0, width: 1200, height: 630, scale: 1 } });
+  }
+  // apple-touch-icon은 투명한 모서리가 검게 보이므로 배경을 채운다
+  await page.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+  for (const [file, px, fill] of [['icon-192.png', 192, 'transparent'], ['icon-512.png', 512, 'transparent'], ['apple-touch-icon.png', 180, '#111827']]) {
+    await size(px, px);
+    await page.goto(base + '/?lang=ko');
+    await render(`html,body{margin:0;background:${fill}}img{display:block;width:${px}px;height:${px}px}`, '<img src="/assets/icon.svg">');
+    await page.shot(dir, file, { clip: { x: 0, y: 0, width: px, height: px, scale: 1 } });
   }
 }
 async function approve(page, name) {
@@ -447,7 +493,7 @@ async function main() {
       await page.viewport(1440);
       return page;
     };
-    if (ASSETS) await makeAssets(await newPage('ko-KR'), base); else await run(base, app, newPage);
+    if (OG) await makeOg(await newPage('ko-KR'), base); else if (ASSETS) await makeAssets(await newPage('ko-KR'), base); else await run(base, app, newPage);
   } finally {
     if (ws) ws.close();
     const gone = new Promise(r => chrome.on('exit', r));

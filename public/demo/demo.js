@@ -45,7 +45,6 @@
 
   // ---------- 화면 문구의 영어 사전 ----------
   const EN = {
-    '시안체크 · 시안 검수 · 최종 승인': 'SIANCHECK · Design review · Final sign-off',
     '시안 캔버스로 이동': 'Skip to design canvas', '피드백으로 이동': 'Skip to feedback', '시안체크': '',
     '프로젝트 정보 편집 및 전환': 'Edit or switch project', '예시 시안': 'Sample', '가상 예시 시안': 'Sample design', '내 시안': 'Your design', '시안 미등록': 'no design yet',
     '버전 및 비교 보기': 'Versions and compare views', '버전 선택': 'Select version', '슬라이더 비교': 'Slider', '나란히 비교': 'Side by side',
@@ -107,6 +106,7 @@
     '이전 버전 미해결 핀 {n}건 함께 보기': 'Show {n} open pins from earlier versions',
     '최종 승인되어 잠긴 문서입니다. 열람과 내보내기만 가능합니다.': 'Approved and locked. View and export only.',
     '이 브라우저에 저장됨': 'Saved in this browser', '저장 중…': 'Saving…', '브라우저에 저장하지 못했습니다. 새로고침 전에 JSON으로 백업해 주세요.': 'Couldn’t save in this browser. Export a JSON backup before refreshing.',
+    '로컬 저장 중 · 라이브 공유 시 실시간 클라우드 동기화': 'Saved locally · Use Live share for cloud sync',
     '로컬 브라우저 체험 · 시안 외부 전송 없음': 'Local browser sandbox · Files stay on your device',
     '체험판 (결제·시안 외부 전송 없음)': 'Local browser sandbox · Files stay on your device',
     '올린 이미지가 이 탭에만 저장됩니다. 이미지까지 보관하려면 JSON으로 백업해 주세요.': 'Your images are kept in this tab only. Export a JSON backup to keep them.',
@@ -164,7 +164,7 @@
     '최종 승인 완료 ({v})': 'Approved ({v})', '승인 잠금을 해제할까요?': 'Unlock this approval?', '현재 승인이 해제되며, 해제 사유는 승인 감사 이력에 영구 기록됩니다.': 'This revokes the current approval and logs your unlock reason in the project audit trail.',
     '잠금 해제 사유 (선택 · 감사 이력에 기록)': 'Unlock reason (optional · logged in audit trail)', '예: 클라이언트 추가 문구 수정 요청': 'e.g. Client requested extra headline revision',
     '잠금 해제': 'Unlock', '승인 잠금을 해제했습니다.': 'Approval unlocked.',
-    '최종 시안 승인서': 'Final Design Sign-off Sheet', '시안체크 · 로컬 브라우저 체험 (시안 외부 전송 없음)': 'SIANCHECK · Browser-local sandbox (files stay on device)',
+    '최종 시안 승인서': 'Final Design Sign-off Sheet', '시안체크 · 실시간 클라우드 검수 룸': 'SIANCHECK · Live cloud review room', '시안체크 · 브라우저 로컬 검수': 'SIANCHECK · Browser-local review', '시안체크 · 로컬 브라우저 체험 (시안 외부 전송 없음)': 'SIANCHECK · Browser-local sandbox (files stay on device)',
     '에이전시': 'Agency', '승인자': 'Approver', '승인자 이메일(선택)': 'Approver email', '승인 시각': 'Approved at', '미해결 필수': 'Open required', '승인 당시 {n}건': '{n} at approval', '승인 ID': 'Approval ID', '파일 SHA-256': 'File SHA-256', '핀 {n}건 위치 표시': 'Pins shown: {n}',
     '수정 내역 ({n}건)': 'Revision log ({n})', '승인·잠금해제 이력 ({n}건)': 'Approval audit trail ({n})',
     '핀 번호': 'Pin', '버전': 'Version', '상태': 'Status', '좌표 (%)': 'Position (%)', '답글': 'Replies', '수정 내역이 없습니다.': 'No revisions recorded.', '승인 시안 이미지를 열 수 없습니다.': 'The approved design can’t be opened.',
@@ -243,8 +243,15 @@
     while (walker.nextNode()) if (walker.currentNode.nodeType === Node.TEXT_NODE) setText(walker.currentNode); else setAttrs(walker.currentNode);
   }
 
+  // 서버가 보낸 제목(샌드박스, 검수룸)을 지난 선택 언어에 맞춘다. 문구는 seo.js, demo/index.html과 같다
+  const TITLES = [
+    { ko: '시안체크 체험 샌드박스 — 로그인 없이 시안 피드백·버전 비교', en: 'SIANCHECK Live Sandbox — Try Design Feedback Without Login' },
+    { ko: '시안체크 · 시안 검수 · 최종 승인', en: 'SIANCHECK · Design review · Final sign-off' }
+  ];
+  const title = TITLES.find(t => Object.values(t).includes(document.title));
+  if (title) document.title = title[Launch.lang];
+
   if (EN_MODE) {
-    document.title = translate(document.title);
     Object.assign(C.LABEL.role, { client: 'Client', designer: 'Designer' });
     Object.assign(C.LABEL.priority, { required: 'Required fix', suggestion: 'Suggestion' });
     Object.assign(C.LABEL.status, { open: 'Open', resolved: 'Resolved' });

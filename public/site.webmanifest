@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "시안체크 (SIANCHECK)",
+  "short_name": "시안체크",
+  "description": "시안 피드백, 버전 비교, 최종 승인서를 링크 하나로 처리하는 디자인 검수 툴",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0F172A",
+  "background_color": "#FFFFFF",
+  "icons": [
+    { "src": "/assets/icon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/assets/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/assets/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

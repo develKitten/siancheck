@@ -1,0 +1,49 @@
+# SIANCHECK (시안체크)
+
+> SIANCHECK is a web app for design review. Agencies and freelancers share one link, clients pin feedback directly on the design with no login, and the approved version is locked with a final sign-off sheet.
+>
+> 시안체크는 디자인 시안 검수 웹 서비스입니다. 링크 하나로 클라이언트의 좌표 핀 피드백을 받고, 버전을 비교하고, 최종 승인서를 남깁니다.
+
+Status: early access. The sandbox is open to everyone with no login. Trial sign-ups are being accepted and no payment is collected yet.
+
+## Pages
+
+- [한국어 홈](https://siancheck.onrender.com/): 기능, 기존 방식과의 비교, 요금, FAQ, 14일 무료 체험 사전신청
+- [English home](https://siancheck.onrender.com/?lang=en): features, comparison, pricing, FAQ and trial sign-up
+- [한국어 샌드박스](https://siancheck.onrender.com/demo): 로그인 없이 바로 체험
+- [English sandbox](https://siancheck.onrender.com/demo?lang=en): try it in the browser with no login
+
+## Problem it solves
+
+- Feedback scattered across chat and email is hard to track. SIANCHECK keeps every request pinned to its exact position on the design.
+- Clients do not have to sign up for or learn a design tool.
+- "I never approved that" disputes are settled by a locked approval record with the approver, time and revision log.
+
+## Features
+
+- Pinned feedback (좌표 핀 피드백): numbered pins with required-fix or suggestion type, status and replies
+- Version compare (버전 비교): up to six versions (V1 to V6) with a live slider or side by side
+- Live cloud rooms (실시간 클라우드 공유룸): pins, replies and approvals sync across devices; guest links cannot delete the designer's pins or unlock an approval
+- Screen capture (화면 캡처): capture a screen or paste an image as a new version
+- Figma import (피그마 연동): bring in a frame by URL with a personal access token
+- Mobile review (모바일 검수): reviewers can open the link and leave pins on a phone
+- Final sign-off (최종 승인서): locked approval sheet for print or PDF, and the revision log as CSV
+
+## Pricing
+
+Monthly prices. KRW prices exclude VAT.
+
+| Plan | KRW | USD | Includes |
+| --- | --- | --- | --- |
+| Free (스타터) | 0원 | $0 | 1 active project, no-login client links, SIANCHECK badge |
+| Solo (솔로) | 14,000원 | $12 | 1 user, 5 active projects, no badge, sign-off PDF and CSV |
+| Studio Team (스튜디오 팀) | 29,000원 | $24 | Unlimited seats, 15 active projects, no badge, sign-off PDF and CSV |
+| Agency Pro (에이전시 프로) | 59,000원 | $49 | Unlimited seats and projects, own studio logo, priority onboarding |
+
+Terms: 14-day free trial, full refund within 7 days of the first payment, no lock-in.
+
+## FAQ
+
+- Are uploaded designs safe in the sandbox? Sandbox files stay on the user's device and are not uploaded. Files are stored on the server only when the user creates a live cloud link.
+- What counts as an active project? Projects currently in review. Archived approvals do not count.
+- When do trial invites go out? In weekly batches, with no card required. Sign-up emails can be deleted at any time on the home page.

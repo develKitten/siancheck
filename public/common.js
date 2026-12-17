@@ -9,8 +9,9 @@
   const params = new URLSearchParams(location.search);
   const valid = v => v === 'ko' || v === 'en' ? v : null;
 
-  // 주소의 언어, 지난 선택, 브라우저 언어 순으로 정한다
-  let lang = valid(params.get('lang')) || valid(read('localStorage', LANG_KEY)) || (/^ko\b/i.test(navigator.language || '') ? 'ko' : 'en');
+  // 주소의 언어, 지난 선택, 서버가 Accept-Language로 정한 문서 언어 순으로 정한다.
+  // navigator.language를 쓰면 검색 로봇이 한국어 대표 주소를 영어로 렌더링해 canonical과 어긋난다
+  let lang = valid(params.get('lang')) || valid(read('localStorage', LANG_KEY)) || valid(document.documentElement.lang) || 'ko';
   if (valid(params.get('lang'))) write('localStorage', LANG_KEY, lang);
   document.documentElement.lang = lang;
 

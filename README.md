@@ -28,6 +28,14 @@ Open http://localhost:4173.
 | `HOST` | `0.0.0.0` | Bind address |
 | `DATA_DIR` | `./data` | SQLite directory |
 | `ADMIN_TOKEN` | not set | Enables the admin API. Without it, admin routes return 404. |
+| `PUBLIC_ORIGIN` | `https://siancheck.onrender.com` | Public origin, including `https://`, used in canonical, Open Graph, sitemap and robots URLs |
+| `GOOGLE_SITE_VERIFICATION` | not set | Google Search Console code (the `content` value only) |
+| `NAVER_SITE_VERIFICATION` | not set | Naver Search Advisor code (the `content` value only) |
+| `BING_SITE_VERIFICATION` | not set | Bing Webmaster Tools code (the `content` value only) |
+
+### Search and link previews
+
+Korean meta tags live in `public/index.html` and `public/demo/index.html`. `seo.js` holds the English text, JSON-LD and sitemap. After changing the preview card text in `tests/e2e.cdp.js`, run `node tests/e2e.cdp.js --og` to rebuild the Open Graph images and PNG icons.
 
 ### Admin API
 

@@ -6,7 +6,7 @@
   const $$ = s => Array.from(document.querySelectorAll(s));
   const TEXT = {
     ko: {
-      title: 'SIANCHECK | 시안체크',
+      title: '시안체크 (SIANCHECK) — 카톡 시안 피드백·버전 비교·최종 승인서 1링크 툴',
       'company.REQUIRED': '회사 또는 팀 이름을 입력해 주세요.', 'company.TOO_LONG': '80자 이내로 입력해 주세요.',
       'email.REQUIRED': '업무용 이메일을 입력해 주세요.', 'email.INVALID': '이메일 주소를 정확히 입력해 주세요. 예: name@company.com',
       'plan.INVALID': '플랜을 다시 선택해 주세요.', 'memo.TOO_LONG': '메모는 300자 이내로 입력해 주세요.',

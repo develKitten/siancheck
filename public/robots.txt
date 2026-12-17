@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /demo
+Disallow: /api/
+Disallow: /r/
+
+Sitemap: https://siancheck.onrender.com/sitemap.xml

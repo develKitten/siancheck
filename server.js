@@ -1,5 +1,5 @@
 // 시안체크 공개 런칭 서버: SSR 다국어 랜딩(/), 로컬 체험(/demo), 실시간 클라우드 공유룸(/r/:id + SSE), 피그마 연동, 사전신청·계측 API
-// 실행: node server.js (PORT 기본 4173, HOST 기본 0.0.0.0, DATA_DIR 기본 ./data, DATABASE_URL, ADMIN_TOKEN)
+// 실행: node server.js (PORT 기본 4173, HOST 기본 0.0.0.0, DATA_DIR 기본 ./data, DATABASE_URL, ADMIN_TOKEN, PUBLIC_ORIGIN, GOOGLE/NAVER/BING_SITE_VERIFICATION)
 'use strict';
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -8,11 +8,15 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { createStore } = require('./db.js');
 const Core = require('./public/demo/core.js');
+const Seo = require('./seo.js');
+const { escapeAttr, unescapeHtml } = Seo;
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml'
+  '.jpg': 'image/jpeg', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8'
 };
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
@@ -20,7 +24,7 @@ const SECURITY_HEADERS = {
   'X-Frame-Options': 'DENY',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), display-capture=(self)',
   // Pretendard 웹폰트만 외부(jsDelivr)에서 받는다
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
 };
 const BODY_LIMIT = 16 * 1024;
 const MUTATE_BODY_LIMIT = 64 * 1024;
@@ -38,27 +42,16 @@ const EVENTS = ['pageview', 'demo_open', 'pricing_view'];
 const EMAIL = /^[^\s@<>"(),:;\\[\]]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const BOT = /bot\b|crawl|spider|slurp|scrap|preview|headless|lighthouse|monitor|uptime|facebookexternalhit|curl|wget|python|axios|node|okhttp|go-http|java\//i;
 const ROOM_ID_RE = /^[A-Za-z0-9_-]{8,24}$/;
+const ROOM_PAGE_RE = /^\/r\/[A-Za-z0-9_-]{8,24}\/?$/;
 const DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/;
 
 class HttpError extends Error {
   constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; }
 }
 
-function escapeAttr(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-function unescapeHtml(s) {
-  return String(s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'");
-}
-
 // 서버 측 영어 랜딩 SSR: ?lang=en 또는 비한국어 요청 시 JS 실행 전에도 100% 영문 HTML 반환
-function renderLandingEn(koHtml) {
-  let html = koHtml
-    .replace('<html lang="ko">', '<html lang="en">')
-    .replace(/<title>[^<]*<\/title>/, '<title>SIANCHECK — Design Feedback &amp; Client Sign-off</title>')
-    .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="One link for pinned client feedback, live revision compare, and final design sign-off.">')
-    .replace(/<meta property="og:title" content="[^"]*">/, '<meta property="og:title" content="SIANCHECK — Design Feedback &amp; Client Sign-off">')
-    .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="One link for pinned client feedback, live revision compare, and final design sign-off.">')
+function renderLandingEn(koHtml, origin = Seo.DEFAULT_ORIGIN) {
+  let html = Seo.landingHeadEn(koHtml, origin)
     .replace(/(<button[^>]*id="trialSubmit"[^>]*>)[^<]*(<\/button>)/, '$1Join the free trial$2');
 
   // data-en-src / data-en-alt / data-en-aria-label 속성 치환 (data-ko-* 보존)
@@ -92,30 +85,52 @@ function packFile(type, buf) {
   return {
     type,
     body: buf,
-    gzip: /^text|svg/.test(type) ? zlib.gzipSync(buf) : null,
+    gzip: /^text|svg|xml|json/.test(type) ? zlib.gzipSync(buf) : null,
     etag: '"' + crypto.createHash('sha256').update(buf).digest('hex').slice(0, 24) + '"'
   };
 }
 
 // 공개 파일을 기동할 때 한 번 읽어 둔다. 목록에 없는 경로는 열 수 없다
-function loadPublic() {
-  const files = new Map();
+// 언어별로 내용이 다른 화면(랜딩, 샌드박스, 검수룸)은 pages에 따로 둔다
+function loadPublic(origin, siteVerification) {
+  const files = new Map(), html = {};
+  const withOrigin = buf => origin === Seo.DEFAULT_ORIGIN ? buf : Buffer.from(buf.toString('utf8').replaceAll(Seo.DEFAULT_ORIGIN, origin), 'utf8');
   const walk = (dir, url) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name), type = TYPES[path.extname(entry.name)];
+      const full = path.join(dir, entry.name), ext = path.extname(entry.name), type = TYPES[ext];
       if (entry.isDirectory()) { walk(full, url + entry.name + '/'); continue; }
       if (!entry.isFile() || !type) continue;
-      const body = fs.readFileSync(full);
-      const file = packFile(type, body);
-      if (entry.name !== 'index.html') { files.set(url + entry.name, file); continue; }
-      files.set(url, file);
-      if (url !== '/') files.set(url.slice(0, -1), file);
+      const raw = fs.readFileSync(full);
+      const body = ext === '.html' || ext === '.txt' ? withOrigin(raw) : raw;
+      if (entry.name === 'index.html') html[url] = { text: body.toString('utf8'), lastmod: fs.statSync(full).mtime };
+      else files.set(url + entry.name, packFile(type, body));
     }
   };
   walk(PUBLIC_DIR, '/');
-  const landingKo = files.get('/');
-  const landingEn = packFile(landingKo.type, Buffer.from(renderLandingEn(landingKo.body.toString('utf8')), 'utf8'));
-  return { files, landingKo, landingEn };
+  const landing = html['/'], demo = html['/demo/'];
+  files.set('/sitemap.xml', packFile(TYPES['.xml'], Buffer.from(Seo.sitemap([
+    { path: '/', lastmod: landing.lastmod, changefreq: 'weekly', priority: ['1.0', '0.9'] },
+    { path: '/demo', lastmod: demo.lastmod, changefreq: 'weekly', priority: ['0.8', '0.8'] }
+  ], origin), 'utf8')));
+
+  const pack = text => packFile(TYPES['.html'], Buffer.from(text, 'utf8'));
+  const verification = Seo.verificationMeta(siteVerification);
+  const landingPage = (text, lang) => pack(Seo.appendHead(text, verification + Seo.jsonLd(landing.text, lang, origin)));
+  const demoEn = Seo.renderDemoEn(demo.text, origin);
+  const pages = {
+    landing: { ko: landingPage(landing.text, 'ko'), en: landingPage(renderLandingEn(landing.text, origin), 'en') },
+    demo: { ko: pack(demo.text), en: pack(demoEn) },
+    room: { ko: pack(Seo.renderRoom(demo.text, 'ko')), en: pack(Seo.renderRoom(demoEn, 'en')) }
+  };
+  return { files, pages };
+}
+
+// 주소의 lang, 브라우저 언어 순으로 정한다. 언어를 밝히지 않는 검색 로봇에는 대표 주소인 한국어로 응답한다
+function negotiateLang(req, url) {
+  const query = (url.searchParams.get('lang') || '').toLowerCase();
+  if (query) return query === 'en' ? 'en' : 'ko';
+  const accept = String(req.headers['accept-language'] || '').trim();
+  return !accept || /^(?:ko\b|\*)/i.test(accept) ? 'ko' : 'en';
 }
 
 // 키별로 최근 1분의 요청 수를 제한한다
@@ -189,8 +204,8 @@ function readApplication(body) {
 }
 
 function createServer(options) {
-  const opt = Object.assign({ port: 4173, host: '0.0.0.0', dataDir: './data', databaseUrl: '', adminToken: '', onRender: false, log: console.log, fetchFn: globalThis.fetch }, options);
-  const { files, landingKo, landingEn } = loadPublic();
+  const opt = Object.assign({ port: 4173, host: '0.0.0.0', dataDir: './data', databaseUrl: '', adminToken: '', onRender: false, publicOrigin: '', siteVerification: {}, log: console.log, fetchFn: globalThis.fetch }, options);
+  const { files, pages } = loadPublic(Seo.resolveOrigin(opt.publicOrigin), opt.siteVerification);
   const store = createStore({ dataDir: path.resolve(opt.dataDir), databaseUrl: opt.databaseUrl });
   const limitWaitlist = rateLimiter(WAITLIST_PER_MINUTE), limitTrack = rateLimiter(TRACK_PER_MINUTE);
   const limitRoomCreate = rateLimiter(ROOM_CREATE_PER_MINUTE), limitRoomMutate = rateLimiter(ROOM_MUTATE_PER_MINUTE);
@@ -506,21 +521,13 @@ function createServer(options) {
   }
 
   function handleStatic(req, res, url) {
-    let file;
-    if (url.pathname === '/') {
-      const qLang = (url.searchParams.get('lang') || '').toLowerCase();
-      const accept = String(req.headers['accept-language'] || '').toLowerCase();
-      const useEn = qLang === 'en' || (!qLang && accept && !/^ko\b/.test(accept));
-      file = useEn ? landingEn : landingKo;
-    } else if (/^\/r\/[A-Za-z0-9_-]{8,24}\/?$/.test(url.pathname)) {
-      file = files.get('/demo');
-    } else {
-      file = files.get(url.pathname);
-    }
+    const variants = url.pathname === '/' ? pages.landing : /^\/demo\/?$/.test(url.pathname) ? pages.demo : ROOM_PAGE_RE.test(url.pathname) ? pages.room : null;
+    const file = variants ? variants[negotiateLang(req, url)] : files.get(url.pathname);
     if (!file) throw new HttpError(404, 'NOT_FOUND');
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
-    const headers = { 'Content-Type': file.type, 'Cache-Control': 'no-cache', ETag: file.etag, Vary: url.pathname === '/' ? 'Accept-Encoding, Accept-Language' : 'Accept-Encoding' };
-    if (req.headers['if-none-match'] === file.etag) { res.writeHead(304, { ...SECURITY_HEADERS, ETag: file.etag }); res.end(); return; }
+    const vary = variants ? 'Accept-Language, Accept-Encoding' : 'Accept-Encoding';
+    const headers = { 'Content-Type': file.type, 'Cache-Control': 'no-cache', ETag: file.etag, Vary: vary };
+    if (req.headers['if-none-match'] === file.etag) { res.writeHead(304, { ...SECURITY_HEADERS, ETag: file.etag, Vary: vary }); res.end(); return; }
     const gzip = file.gzip && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     if (gzip) headers['Content-Encoding'] = 'gzip';
     send(req, res, 200, headers, gzip ? file.gzip : file.body);
@@ -530,6 +537,8 @@ function createServer(options) {
     try {
       let url;
       try { url = new URL(req.url, 'http://localhost'); } catch (e) { throw new HttpError(400, 'INVALID_URL'); }
+      // 비공개 검수룸과 API는 오류, SSE, 이미지 응답까지 모두 색인하지 않게 한다
+      if (/^\/(?:api|r)\//.test(url.pathname)) res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
       if (url.pathname.startsWith('/api/')) await handleApi(req, res, url); else handleStatic(req, res, url);
     } catch (e) {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }
@@ -562,7 +571,9 @@ function createServer(options) {
 if (require.main === module) {
   const app = createServer({
     port: Number(process.env.PORT || 4173), host: process.env.HOST || '0.0.0.0', dataDir: process.env.DATA_DIR || './data',
-    databaseUrl: process.env.DATABASE_URL || '', adminToken: process.env.ADMIN_TOKEN || '', onRender: process.env.RENDER === 'true'
+    databaseUrl: process.env.DATABASE_URL || '', adminToken: process.env.ADMIN_TOKEN || '', onRender: process.env.RENDER === 'true',
+    publicOrigin: process.env.PUBLIC_ORIGIN,
+    siteVerification: { google: process.env.GOOGLE_SITE_VERIFICATION, naver: process.env.NAVER_SITE_VERIFICATION, bing: process.env.BING_SITE_VERIFICATION }
   });
   app.start().then(({ port }) => console.log('SERVER_READY port=' + port), e => { console.error('SERVER_START_FAILED', e.code || e.message); process.exit(1); });
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.stop().then(() => process.exit(0)));

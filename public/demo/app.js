@@ -2441,7 +2441,7 @@
     sheet.append(
       h('h1', null, '최종 시안 승인서'),
       h('p', { class: 'ps-sub' }, state.project.name),
-      h('p', { class: 'ps-tags' }, synthetic ? h('span', { class: 'ps-syn' }, '가상 예시 시안') : null, h('span', { class: 'ps-note' }, '시안체크 · 로컬 브라우저 체험 (시안 외부 전송 없음)')),
+      h('p', { class: 'ps-tags' }, synthetic ? h('span', { class: 'ps-syn' }, '가상 예시 시안') : null, h('span', { class: 'ps-note' }, room.id ? '시안체크 · 실시간 클라우드 검수 룸' : '시안체크 · 브라우저 로컬 검수')),
       h('div', { class: 'ps-grid' },
         h('dl', null, ...dlItems),
         h('div', { class: 'ps-thumb' }, thumbContent, h('p', null, vLabel(a.version) + (overlayPins.length ? ' · 핀 ' + overlayPins.length + '건 위치 표시' : '')))),
