@@ -219,3 +219,116 @@ test('배포 파일: Render Free Postgres 설정, pg 드라이버, 납품 폴더
   for (const line of ['databases:', 'name: siancheck-db', 'type: web', 'runtime: node', 'plan: free', 'buildCommand: npm install', 'startCommand: node server.js', 'healthCheckPath: /api/health', 'value: 22.18.0', 'DATABASE_URL']) assert.ok(yaml.includes(line), line);
   assert.ok(!fs.existsSync(path.join(APP, 'data')));
 });
+
+test('SSR 영어 현지화: ?lang=en 및 영문 Accept-Language 요청 시 원본 HTML 자체가 영문으로 응답', async t => {
+  const s = await boot(t);
+  const enQuery = await (await s.get('/?lang=en')).text();
+  assert.match(enQuery, /<html lang="en">/);
+  assert.match(enQuery, /<title>SIANCHECK — Design Feedback &amp; Client Sign-off<\/title>/);
+  assert.match(enQuery, />Stop chasing design feedback in chat\. Get client sign-off with one link\.<\/h1>/);
+  const visibleEnText = enQuery.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<[^>]+>/g, ' ');
+  assert.doesNotMatch(visibleEnText, /[가-힣]/);
+  const enHeader = await (await s.get('/', { 'Accept-Language': 'en-US,en;q=0.9' })).text();
+  assert.match(enHeader, /<html lang="en">/);
+  const koHeader = await (await s.get('/', { 'Accept-Language': 'ko-KR,ko;q=0.9' })).text();
+  assert.match(koHeader, /<html lang="ko">/);
+  assert.match(koHeader, /카톡 시안 피드백 지옥/);
+});
+
+test('실시간 클라우드 룸: 생성, 자산 조회, 게스트 권한 격리, SSE 실시간 브로드캐스트', async t => {
+  const s = await boot(t);
+  const Core = require('../public/demo/core.js');
+  const sampleState = {
+    schema: 'siancheck/1',
+    project: { id: 'PRJ-TEST-1', name: 'Live Room Test', client: 'ACME', agency: 'Studio', isSynthetic: false, syntheticNotice: '', updatedAtKst: '' },
+    versions: {
+      v1: { id: 'v1', label: 'V1 Draft', fileName: 'a.png', summary: '', uploadedAtKst: '', source: 'upload', src: null, width: 100, height: 100 },
+      v2: { id: 'v2', label: 'V2 Revision', fileName: 'sample-v2.jpg', summary: '', uploadedAtKst: '', source: 'sample', src: 'assets/sample-v2.jpg', width: 864, height: 1152 }
+    },
+    pins: [{ id: 'PIN-01', number: 1, x: 20, y: 30, version: 'v2', author: 'Designer', role: 'designer', priority: 'required', status: 'open', body: 'Initial pin', createdAtKst: '', replies: [] }],
+    nextNumber: 2,
+    approval: { status: 'pending' },
+    approvalHistory: []
+  };
+  const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const createRes = await s.post('/api/rooms', { state: sampleState, images: { v1: png1x1 } });
+  assert.equal(createRes.status, 201);
+  const created = await createRes.json();
+  assert.ok(created.roomId && created.editKey);
+  assert.equal(created.state.versions.v1.source, 'remote');
+
+  // 자산 바이너리 조회
+  const assetRes = await s.get(`/api/rooms/${created.roomId}/assets/v1`);
+  assert.equal(assetRes.status, 200);
+  assert.equal(assetRes.headers.get('content-type'), 'image/png');
+
+  // /r/:roomId 페이지 응답 확인
+  const pageRes = await s.get(`/r/${created.roomId}`);
+  assert.equal(pageRes.status, 200);
+  assert.match(pageRes.headers.get('content-type'), /text\/html/);
+
+  // 게스트 조회(canEdit=false) vs 에디터 조회(canEdit=true)
+  const guestView = await (await s.get(`/api/rooms/${created.roomId}`)).json();
+  assert.equal(guestView.canEdit, false);
+  const editorView = await (await s.get(`/api/rooms/${created.roomId}?k=${created.editKey}`)).json();
+  assert.equal(editorView.canEdit, true);
+
+  // 게스트는 디자이너 핀 삭제 불가(403), 잠금 해제 불가(403)
+  const badDel = await s.post(`/api/rooms/${created.roomId}/mutate`, { action: 'deletePin', payload: { pinId: 'PIN-01' }, clientSid: 'guest-1' });
+  assert.equal(badDel.status, 403);
+  const badUnlock = await s.post(`/api/rooms/${created.roomId}/mutate`, { action: 'unlock', payload: { reason: 'nope' }, clientSid: 'guest-1' });
+  assert.equal(badUnlock.status, 403);
+
+  // SSE 연결 후 게스트가 새 핀 등록 -> SSE로 실시간 update 수신
+  const ac = new AbortController();
+  const sseRes = await fetch((await s.get(`/api/rooms/${created.roomId}`)).url.replace(/\?.*$/, '') + '/events', { signal: ac.signal });
+  assert.equal(sseRes.status, 200);
+  const reader = sseRes.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  const readUntil = async needle => {
+    for (let i = 0; i < 20; i++) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      if (buf.includes(needle)) return buf;
+    }
+    return buf;
+  };
+  await readUntil('event: hello');
+
+  const addRes = await s.post(`/api/rooms/${created.roomId}/mutate`, {
+    action: 'addPin',
+    clientSid: 'guest-1',
+    payload: { x: 50, y: 50, version: 'v2', author: 'Guest Lee', role: 'designer', priority: 'required', body: 'Hello live!' }
+  });
+  assert.equal(addRes.status, 200);
+  const added = await addRes.json();
+  // 게스트가 role='designer'를 보내도 서버가 강제로 'client'로 고정
+  assert.equal(added.state.pins[1].role, 'client');
+  const sseOut = await readUntil('Hello live!');
+  assert.match(sseOut, /event: update/);
+  assert.match(sseOut, /Hello live!/);
+  ac.abort();
+});
+
+test('피그마 연동 프록시: URL/토큰/SSRF 검증 및 정상 프레임 반환', async t => {
+  const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const mockFetch = async url => {
+    if (String(url).startsWith('https://api.figma.com/v1/images/')) {
+      return new Response(JSON.stringify({ images: { '1:2': 'https://figma-alpha-api.s3.us-west-2.amazonaws.com/images/test.png' } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (String(url).startsWith('https://figma-alpha-api.s3.us-west-2.amazonaws.com/')) {
+      return new Response(pngBytes, { status: 200, headers: { 'Content-Type': 'image/png' } });
+    }
+    return new Response('nope', { status: 404 });
+  };
+  const s = await boot(t, { fetchFn: mockFetch });
+  assert.equal((await s.post('/api/figma/import', { url: 'http://127.0.0.1/secret', token: 'figd_test' })).status, 400);
+  assert.equal((await s.post('/api/figma/import', { url: 'https://www.figma.com/design/AbCdEf123456/File', token: 'figd_test' })).status, 400);
+  const ok = await s.post('/api/figma/import', { url: 'https://www.figma.com/design/AbCdEf123456/Hero?node-id=1-2', token: 'figd_test' });
+  assert.equal(ok.status, 200);
+  const data = await ok.json();
+  assert.equal(data.fileName, 'figma-1-2.png');
+  assert.match(data.dataUrl, /^data:image\/png;base64,/);
+});

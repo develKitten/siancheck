@@ -236,7 +236,7 @@ async function run(base, app, newPage) {
   await P.wait(`location.pathname==='/demo'&&window.__siancheck`, '샌드박스 이동');
   await P.ready();
   const opened = await P.eval(`(()=>{const i=[...document.querySelectorAll('#stage img')].find(i=>/sample-v2/.test(i.src));return {url:location.pathname+location.search,w:i&&i.naturalWidth,pins:document.querySelectorAll('#stage .pin').length,tag:document.body.textContent.includes('가상 예시 시안'),bar:document.querySelector('.demo-bar').textContent.replace(/\\s+/g,' ')}})()`);
-  check('demo-open', '바로 체험을 누르면 로그인 없이 sample-v2와 핀 4개 표시', opened.url === '/demo?lang=ko' && opened.w > 0 && opened.pins === 4 && opened.tag && opened.bar.includes('무료 체험 샌드박스 · 본인 PNG/JPG를 올려 바로 테스트해 보세요') && opened.bar.includes('14일 무료 체험 신청 →'), opened);
+  check('demo-open', '바로 체험을 누르면 로그인 없이 sample-v2와 핀 4개 표시', opened.url === '/demo?lang=ko' && opened.w > 0 && opened.pins === 4 && opened.tag && opened.bar.includes('무료 체험 샌드박스') && opened.bar.includes('14일 무료 체험 신청 →'), opened);
 
   const residue = {}, layouts = {};
   const inspect = async (name, lang, widths) => {
@@ -362,10 +362,39 @@ async function run(base, app, newPage) {
   const kept = await P.eval(`({lang:document.documentElement.lang,w:window.__siancheck.images.v2.w,label:window.__siancheck.state.versions.v2.label,pin:(window.__siancheck.state.pins[0]||{body:''}).body})`);
   check('demo-upload', '올린 이미지는 서버로 전송되지 않고 언어를 바꿔도 유지', !sentOut.length && kept.lang === 'ko' && kept.w === 800 && kept.label === 'V2 수정본', { sentOut, kept });
 
+  // 모바일(390px) 하단 탭 전환(시안 보기 <-> 피드백) 확인
+  await P.viewport(390);
+  await P.click('#mTabFeedback');
+  const mobFb = await P.eval(`document.body.classList.contains('m-tab-feedback')&&document.querySelector('#feedbackRegion').offsetParent!==null&&document.querySelector('#canvasRegion').offsetParent===null`);
+  await P.click('#mTabCanvas');
+  const mobCv = await P.eval(`!document.body.classList.contains('m-tab-feedback')&&document.querySelector('#canvasRegion').offsetParent!==null`);
+  check('demo-mobile-tabs', '모바일 390px 하단 탭(시안 보기↔피드백) 전환 정상 동작', mobFb && mobCv, { mobFb, mobCv });
+  await P.viewport(1440);
+
   await P.click('.demo-bar [data-trial]');
   await P.wait(`location.pathname==='/'&&location.hash==='#trial'`, '사전신청 복귀');
   await P.ready(); await sleep(700);
   check('demo-back', '체험 안내 바의 링크가 같은 언어의 사전신청 폼으로 복귀', await P.eval(`(()=>{const r=document.querySelector('#trialForm').getBoundingClientRect();return document.documentElement.lang==='ko'&&r.top>=0&&r.top<innerHeight})()`));
+
+  // 멀티 브라우저 실시간 클라우드 룸 동기화(SSE): 노트북 A 생성 -> 노트북 B 게스트 핀 추가 -> 노트북 A 무새로고침 실시간 수신
+  await P.goto(base + '/demo?lang=en');
+  await P.click('#shareBtn');
+  await P.click('#shareCreateLiveBtn');
+  await P.wait(`!document.querySelector('#shareLivePane').hidden && document.querySelector('#shareClientUrl').value.includes('/r/')`, '클라우드 룸 생성');
+  const liveClientUrl = await P.eval(`document.querySelector('#shareClientUrl').value`);
+  await P.click('#shareLivePane [data-close]');
+  const G = await newPage('en-US');
+  await G.goto(liveClientUrl);
+  await G.wait(`window.__siancheck && window.__siancheck.room && window.__siancheck.room.id`, '게스트 룸 로드');
+  const gInfo = await G.eval(`({guest:window.__siancheck.ui.clientMode,noExit:document.querySelector('#clientModeBtn').offsetParent===null,live:document.querySelector('#liveBadge').hidden===false})`);
+  const gFrame = await G.eval(`(()=>{const r=document.querySelector('.frame .imgbox').getBoundingClientRect();return [r.x+r.width*.65,Math.max(r.y,0)+160]})()`);
+  await G.clickAt(...gFrame);
+  await G.wait(`document.querySelector('#cBody')`, '게스트 핀 작성창');
+  await G.type('#cAuthor', 'Remote Client');
+  await G.type('#cBody', 'Live sync from another laptop');
+  await G.click('#composerSubmit');
+  await P.wait(`window.__siancheck.state.pins.some(p=>p.body==='Live sync from another laptop')`, 'SSE 실시간 동기화 수신', 10000);
+  check('demo-live-sync', '서로 다른 브라우저(노트북 A↔B) 간 실시간 클라우드 공유·SSE 동기화 및 게스트 권한 격리 정상', gInfo.guest && gInfo.noExit && gInfo.live, gInfo);
 
   // ---------- 계측과 콘솔 ----------
   const sum = await app.store.summary();

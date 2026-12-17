@@ -33,8 +33,12 @@
   const t = key => TEXT[Launch.lang][key];
 
   // ---------- 언어 ----------
-  const texts = $$('[data-en]').map(el => ({ el, ko: el.textContent, en: el.dataset.en }));
-  const attrs = ['aria-label', 'alt', 'src'].flatMap(name => $$(`[data-en-${name}]`).map(el => ({ el, name, ko: el.getAttribute(name), en: el.getAttribute('data-en-' + name) })));
+  const texts = $$('[data-en]').map(el => ({ el, ko: el.dataset.ko !== undefined ? el.dataset.ko : el.textContent, en: el.dataset.en }));
+  const attrs = ['aria-label', 'alt', 'src'].flatMap(name => $$(`[data-en-${name}]`).map(el => ({
+    el, name,
+    ko: el.hasAttribute('data-ko-' + name) ? el.getAttribute('data-ko-' + name) : el.getAttribute(name),
+    en: el.getAttribute('data-en-' + name)
+  })));
   const errors = {};                                  // { 항목: 오류 코드 }. 언어를 바꾸면 같은 오류를 다시 쓴다
   let formError = null, done = null, sending = false, lastSubmitted = null;
 

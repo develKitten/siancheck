@@ -1,4 +1,5 @@
-// 사전신청과 방문 계측 저장 계층 (로컬: node:sqlite, Render 운영: PostgreSQL DATABASE_URL). 원시 IP와 User-Agent는 저장하지 않는다.
+// 사전신청, 방문 계측, 실시간 클라우드 검수룸 저장 계층 (로컬: node:sqlite, Render 운영: PostgreSQL DATABASE_URL).
+// 원시 IP와 User-Agent는 저장하지 않는다.
 'use strict';
 const { DatabaseSync } = require('node:sqlite');
 const crypto = require('node:crypto');
@@ -31,6 +32,22 @@ CREATE TABLE IF NOT EXISTS events (
   lang TEXT NOT NULL,
   PRIMARY KEY (day, visitor, event, utm_source, utm_medium, utm_campaign)
 ) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rooms (
+  id TEXT PRIMARY KEY,
+  edit_key_hash TEXT NOT NULL,
+  state_json TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at_iso TEXT NOT NULL,
+  updated_at_iso TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS room_assets (
+  room_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  data_b64 TEXT NOT NULL,
+  updated_at_iso TEXT NOT NULL,
+  PRIMARY KEY (room_id, version_id)
+) STRICT;
 `;
 
 const PG_SCHEMA = `
@@ -59,7 +76,25 @@ CREATE TABLE IF NOT EXISTS events (
   lang TEXT NOT NULL,
   PRIMARY KEY (day, visitor, event, utm_source, utm_medium, utm_campaign)
 );
+CREATE TABLE IF NOT EXISTS rooms (
+  id TEXT PRIMARY KEY,
+  edit_key_hash TEXT NOT NULL,
+  state_json TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at_iso TEXT NOT NULL,
+  updated_at_iso TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS room_assets (
+  room_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  data_b64 TEXT NOT NULL,
+  updated_at_iso TEXT NOT NULL,
+  PRIMARY KEY (room_id, version_id)
+);
 `;
+
+const ROOM_TTL_MS = 14 * 24 * 3600 * 1000;
 
 function kst(at) {
   return new Date((at || new Date()).getTime() + 9 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' KST';
@@ -107,6 +142,48 @@ class SqliteStore {
   }
   async addEvent(v) {
     return this.insertEvent.run(kstDay(v.at), this.visitorHash(v.ip, v.userAgent, v.at), v.event, v.utm.source, v.utm.medium, v.utm.campaign, v.lang).changes === 1;
+  }
+  async pruneExpiredRooms() {
+    const cutoff = new Date(Date.now() - ROOM_TTL_MS).toISOString();
+    this.db.prepare('DELETE FROM room_assets WHERE room_id IN (SELECT id FROM rooms WHERE updated_at_iso < ?)').run(cutoff);
+    this.db.prepare('DELETE FROM rooms WHERE updated_at_iso < ?').run(cutoff);
+  }
+  async createRoom(room) {
+    await this.pruneExpiredRooms();
+    const now = new Date().toISOString();
+    this.db.prepare('INSERT INTO rooms (id, edit_key_hash, state_json, revision, created_at_iso, updated_at_iso) VALUES (?, ?, ?, 1, ?, ?)')
+      .run(room.id, room.editKeyHash, JSON.stringify(room.state), now, now);
+    if (room.assets) {
+      const ins = this.db.prepare('INSERT OR REPLACE INTO room_assets (room_id, version_id, mime, data_b64, updated_at_iso) VALUES (?, ?, ?, ?, ?)');
+      for (const [vid, asset] of Object.entries(room.assets)) {
+        if (asset && asset.mime && asset.b64) ins.run(room.id, vid, asset.mime, asset.b64, now);
+      }
+    }
+    return { id: room.id, revision: 1, state: room.state };
+  }
+  async getRoom(id) {
+    const row = this.db.prepare('SELECT id, edit_key_hash, state_json, revision, created_at_iso, updated_at_iso FROM rooms WHERE id = ?').get(id);
+    if (!row) return null;
+    return { id: row.id, editKeyHash: row.edit_key_hash, state: JSON.parse(row.state_json), revision: row.revision, createdAtIso: row.created_at_iso, updatedAtIso: row.updated_at_iso };
+  }
+  async updateRoomState(id, state) {
+    const now = new Date().toISOString();
+    const res = this.db.prepare('UPDATE rooms SET state_json = ?, revision = revision + 1, updated_at_iso = ? WHERE id = ?').run(JSON.stringify(state), now, id);
+    if (res.changes !== 1) return null;
+    const row = this.db.prepare('SELECT revision FROM rooms WHERE id = ?').get(id);
+    return { revision: row.revision, state };
+  }
+  async putRoomAsset(roomId, versionId, mime, b64) {
+    const now = new Date().toISOString();
+    this.db.prepare('INSERT OR REPLACE INTO room_assets (room_id, version_id, mime, data_b64, updated_at_iso) VALUES (?, ?, ?, ?, ?)').run(roomId, versionId, mime, b64, now);
+  }
+  async getRoomAsset(roomId, versionId) {
+    const row = this.db.prepare('SELECT mime, data_b64, updated_at_iso FROM room_assets WHERE room_id = ? AND version_id = ?').get(roomId, versionId);
+    if (!row) return null;
+    return { mime: row.mime, body: Buffer.from(row.data_b64, 'base64'), updatedAtIso: row.updated_at_iso };
+  }
+  async deleteRoomAsset(roomId, versionId) {
+    this.db.prepare('DELETE FROM room_assets WHERE room_id = ? AND version_id = ?').run(roomId, versionId);
   }
   async summary() {
     const uniques = `COUNT(DISTINCT CASE WHEN event = 'pageview' THEN day || visitor END) AS uniqueVisitors,
@@ -178,6 +255,57 @@ class PgStore {
       [kstDay(v.at), hash, v.event, v.utm.source, v.utm.medium, v.utm.campaign, v.lang]
     );
     return res.rowCount === 1;
+  }
+  async pruneExpiredRooms() {
+    const cutoff = new Date(Date.now() - ROOM_TTL_MS).toISOString();
+    await this.pool.query('DELETE FROM room_assets WHERE room_id IN (SELECT id FROM rooms WHERE updated_at_iso < $1)', [cutoff]);
+    await this.pool.query('DELETE FROM rooms WHERE updated_at_iso < $1', [cutoff]);
+  }
+  async createRoom(room) {
+    await this.pruneExpiredRooms();
+    const now = new Date().toISOString();
+    await this.pool.query('INSERT INTO rooms (id, edit_key_hash, state_json, revision, created_at_iso, updated_at_iso) VALUES ($1,$2,$3,1,$4,$5)',
+      [room.id, room.editKeyHash, JSON.stringify(room.state), now, now]);
+    if (room.assets) {
+      for (const [vid, asset] of Object.entries(room.assets)) {
+        if (asset && asset.mime && asset.b64) {
+          await this.pool.query(
+            `INSERT INTO room_assets (room_id, version_id, mime, data_b64, updated_at_iso) VALUES ($1,$2,$3,$4,$5)
+             ON CONFLICT (room_id, version_id) DO UPDATE SET mime=EXCLUDED.mime, data_b64=EXCLUDED.data_b64, updated_at_iso=EXCLUDED.updated_at_iso`,
+            [room.id, vid, asset.mime, asset.b64, now]
+          );
+        }
+      }
+    }
+    return { id: room.id, revision: 1, state: room.state };
+  }
+  async getRoom(id) {
+    const { rows } = await this.pool.query('SELECT id, edit_key_hash, state_json, revision, created_at_iso, updated_at_iso FROM rooms WHERE id = $1', [id]);
+    if (!rows.length) return null;
+    const row = rows[0];
+    return { id: row.id, editKeyHash: row.edit_key_hash, state: JSON.parse(row.state_json), revision: row.revision, createdAtIso: row.created_at_iso, updatedAtIso: row.updated_at_iso };
+  }
+  async updateRoomState(id, state) {
+    const now = new Date().toISOString();
+    const { rows } = await this.pool.query('UPDATE rooms SET state_json = $1, revision = revision + 1, updated_at_iso = $2 WHERE id = $3 RETURNING revision', [JSON.stringify(state), now, id]);
+    if (!rows.length) return null;
+    return { revision: rows[0].revision, state };
+  }
+  async putRoomAsset(roomId, versionId, mime, b64) {
+    const now = new Date().toISOString();
+    await this.pool.query(
+      `INSERT INTO room_assets (room_id, version_id, mime, data_b64, updated_at_iso) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (room_id, version_id) DO UPDATE SET mime=EXCLUDED.mime, data_b64=EXCLUDED.data_b64, updated_at_iso=EXCLUDED.updated_at_iso`,
+      [roomId, versionId, mime, b64, now]
+    );
+  }
+  async getRoomAsset(roomId, versionId) {
+    const { rows } = await this.pool.query('SELECT mime, data_b64, updated_at_iso FROM room_assets WHERE room_id = $1 AND version_id = $2', [roomId, versionId]);
+    if (!rows.length) return null;
+    return { mime: rows[0].mime, body: Buffer.from(rows[0].data_b64, 'base64'), updatedAtIso: rows[0].updated_at_iso };
+  }
+  async deleteRoomAsset(roomId, versionId) {
+    await this.pool.query('DELETE FROM room_assets WHERE room_id = $1 AND version_id = $2', [roomId, versionId]);
   }
   async summary() {
     const uniques = `COUNT(DISTINCT CASE WHEN event = 'pageview' THEN day || visitor END)::int AS "uniqueVisitors",

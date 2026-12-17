@@ -541,7 +541,7 @@
     if (keys.length < 2 || keys.length > MAX_VERSIONS) return false;
     for (const k of keys) {
       const v = s.versions[k];
-      if (!v || !['sample', 'upload'].includes(v.source) || typeof v.fileName !== 'string') return false;
+      if (!v || !['sample', 'upload', 'remote'].includes(v.source) || typeof v.fileName !== 'string') return false;
     }
     if (!Array.isArray(s.pins) || !s.pins.every(p => validPin(p) && !!s.versions[p.version])) return false;
     if (new Set(s.pins.map(p => p.id)).size !== s.pins.length) return false;

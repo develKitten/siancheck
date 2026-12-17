@@ -5,9 +5,28 @@
   const SAMPLE = window.SIANCHECK_SAMPLE;
   const STORE_KEY = 'siancheck.workspace.v1';
   const AUTHOR_KEY = 'siancheck.author.v1';
+  const CSID_KEY = 'siancheck.csid.v1';
   const IDB_NAME = 'siancheck.assets.v1';
   const IDB_STORE = 'images';
   const DEMO_LANG = (window.SiancheckDemo && window.SiancheckDemo.lang) || (document.documentElement.lang === 'en' ? 'en' : 'ko');
+  const ROOM_MATCH = /^\/r\/([A-Za-z0-9_-]{8,24})\/?$/.exec(location.pathname);
+  const URL_PARAMS = (function () { try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(); } })();
+  const clientSid = (function () {
+    try {
+      let id = localStorage.getItem(CSID_KEY);
+      if (!id) { id = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); localStorage.setItem(CSID_KEY, id); }
+      return id;
+    } catch (e) { return 'c-' + Math.random().toString(36).slice(2, 10); }
+  })();
+  const room = {
+    id: ROOM_MATCH ? ROOM_MATCH[1] : null,
+    editKey: ROOM_MATCH ? (URL_PARAMS.get('k') || '') : '',
+    canEdit: false,
+    revision: 0,
+    viewers: 1,
+    es: null,
+    pollTimer: null
+  };
   const COMPARE_BAR_H = 29;                           // 비교 헤더 바 28px + 시안 경계선 1px
   const MIN_SCALE = 0.2, MAX_SCALE = 4;
   const $ = s => document.querySelector(s);
@@ -74,22 +93,151 @@
   const URL_CLIENT_MODE = (function () {
     try { return new URLSearchParams(location.search).get('mode') === 'client'; } catch (e) { return false; }
   })();
+  const isUrlGuest = () => URL_CLIENT_MODE || (!!room.id && !room.canEdit);
   const images = { v1: null, v2: null };              // 화면용 이미지 정보 {status, src, w, h}
   const ui = freshUi();
 
   const ALL_VER_KEYS = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'];
   function freshUi() {
     const savedMe = loadAuthor();
+    const guest = URL_CLIENT_MODE || (!!room.id && !room.canEdit);
     return {
       view: 'v2', cmpA: 'v1', cmpB: 'v2', filter: 'all', sort: 'priority', search: '', selected: null, scale: null, scaleMode: 'auto', tool: 'pin', spacePan: false,
-      showPins: true, showPrevOpen: false, clientMode: URL_CLIENT_MODE, split: 50,
-      draft: null, editingPin: null, composer: { author: savedMe ? savedMe.author : '', role: URL_CLIENT_MODE ? 'client' : (savedMe ? savedMe.role : 'designer'), priority: 'required', body: '' }, composerErr: {},
-      me: savedMe ? (URL_CLIENT_MODE ? { author: savedMe.author, role: 'client' } : savedMe) : null, replyDraft: {}, replyErr: {}, replyMe: {}, adjusting: null, drag: null, suppressClick: false,
+      showPins: true, showPrevOpen: false, clientMode: guest, split: 50, mTab: 'canvas',
+      draft: null, editingPin: null, composer: { author: savedMe ? savedMe.author : '', role: guest ? 'client' : (savedMe ? savedMe.role : 'designer'), priority: 'required', body: '' }, composerErr: {},
+      me: savedMe ? (guest ? { author: savedMe.author, role: 'client' } : savedMe) : null, replyDraft: {}, replyErr: {}, replyMe: {}, adjusting: null, drag: null, suppressClick: false,
       busy: {}, saveState: 'saved', frameFocused: false, missingWarned: false
     };
   }
-  const canEditPin = p => !locked() && (!ui.clientMode || clientOwnedPins.has(p.id));
+  const canEditPin = p => {
+    if (locked()) return false;
+    if (room.id) return room.canEdit || (!!p.clientSid && p.clientSid === clientSid);
+    return !ui.clientMode || clientOwnedPins.has(p.id);
+  };
   const hasAnyValidImage = () => allVersions().some(v => images[v] && images[v].status === 'ok');
+  function setMobileTab(tab) {
+    ui.mTab = tab === 'feedback' ? 'feedback' : 'canvas';
+    document.body.classList.toggle('m-tab-feedback', ui.mTab === 'feedback');
+    if ($('#mTabCanvas')) $('#mTabCanvas').setAttribute('aria-pressed', String(ui.mTab === 'canvas'));
+    if ($('#mTabFeedback')) $('#mTabFeedback').setAttribute('aria-pressed', String(ui.mTab === 'feedback'));
+    if (ui.mTab === 'canvas' && isMobile()) requestAnimationFrame(() => renderCanvas());
+  }
+  async function compressDataUrlIfNeeded(dataUrl, maxBytes) {
+    const limit = maxBytes || 3.6 * 1024 * 1024;
+    if (!dataUrl || dataUrl.length * 0.75 <= limit) return dataUrl;
+    return new Promise(resolve => {
+      const im = new Image();
+      im.onload = () => {
+        const scale = Math.min(1, 2400 / Math.max(im.naturalWidth, 1));
+        const c = document.createElement('canvas');
+        c.width = Math.round(im.naturalWidth * scale);
+        c.height = Math.round(im.naturalHeight * scale);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/webp', 0.86);
+        resolve(out.startsWith('data:image/webp') ? out : c.toDataURL('image/jpeg', 0.86));
+      };
+      im.onerror = () => resolve(dataUrl);
+      im.src = dataUrl;
+    });
+  }
+  function updateLiveBadge() {
+    const badge = $('#liveBadge'), txt = $('#liveBadgeText'), barTxt = $('#demoBarText');
+    if (!badge || !txt) return;
+    if (!room.id) { badge.hidden = true; return; }
+    badge.hidden = false;
+    const n = Math.max(1, room.viewers);
+    txt.textContent = DEMO_LANG === 'en' ? ('Live · ' + n + ' viewing') : ('실시간 · ' + n + '명');
+    if (barTxt) barTxt.textContent = DEMO_LANG === 'en' ? 'Live cloud room · Synced across devices' : '실시간 클라우드 룸 · 여러 기기에서 동시 동기화';
+  }
+  function applyRemoteState(nextState, nextRev, notify) {
+    if (nextRev && nextRev <= room.revision) return;
+    room.revision = nextRev || (room.revision + 1);
+    state = nextState;
+    workspace.projects = [state];
+    workspace.activeId = state.project.id;
+    const keys = allVersions();
+    for (const k of Object.keys(images)) if (!keys.includes(k)) delete images[k];
+    if (C.isVersionId(ui.view) && !keys.includes(ui.view)) ui.view = keys[keys.length - 1];
+    ensureComparePair();
+    loadImages().then(() => {
+      render();
+      if (notify) announce('다른 참여자의 변경 사항을 실시간 반영했습니다.');
+    });
+  }
+  async function roomMutate(action, payload) {
+    if (!room.id) return null;
+    ui.saveState = 'saving'; renderSave();
+    try {
+      const res = await fetch('/api/rooms/' + encodeURIComponent(room.id) + '/mutate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, payload, editKey: room.editKey || undefined, clientSid })
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        ui.saveState = 'failed'; renderSave();
+        announce('동기화에 실패했습니다. 다시 시도해 주세요.', true);
+        return null;
+      }
+      room.revision = body.revision;
+      state = body.state;
+      workspace.projects = [state];
+      workspace.activeId = state.project.id;
+      ui.saveState = 'saved';
+      renderSave();
+      return body;
+    } catch (e) {
+      ui.saveState = 'failed'; renderSave();
+      announce('동기화에 실패했습니다. 다시 시도해 주세요.', true);
+      return null;
+    }
+  }
+  function connectRoomStream() {
+    if (!room.id) return;
+    if (room.es) { try { room.es.close(); } catch (e) {} room.es = null; }
+    clearInterval(room.pollTimer);
+    updateLiveBadge();
+    if (typeof EventSource !== 'undefined') {
+      const es = new EventSource('/api/rooms/' + encodeURIComponent(room.id) + '/events');
+      room.es = es;
+      es.addEventListener('hello', e => {
+        try {
+          const d = JSON.parse(e.data);
+          room.viewers = d.viewers || 1;
+          updateLiveBadge();
+          if (d.revision > room.revision) fetchRoomSnapshot(false);
+        } catch (err) {}
+      });
+      es.addEventListener('presence', e => {
+        try { room.viewers = JSON.parse(e.data).viewers || 1; updateLiveBadge(); } catch (err) {}
+      });
+      es.addEventListener('update', e => {
+        try {
+          const d = JSON.parse(e.data);
+          if (d.viewers) { room.viewers = d.viewers; updateLiveBadge(); }
+          if (d.state && d.revision > room.revision) applyRemoteState(d.state, d.revision, true);
+        } catch (err) {}
+      });
+    }
+    // 프록시 유휴 끊김 대비 경량 폴백 폴링(8초)
+    room.pollTimer = setInterval(() => {
+      if (!document.hidden && room.id) fetchRoomSnapshot(true);
+    }, 8000);
+  }
+  async function fetchRoomSnapshot(notify) {
+    if (!room.id) return false;
+    try {
+      const q = room.editKey ? '?k=' + encodeURIComponent(room.editKey) : '';
+      const res = await fetch('/api/rooms/' + encodeURIComponent(room.id) + q, { cache: 'no-store' });
+      if (!res.ok) return false;
+      const d = await res.json();
+      room.canEdit = !!d.canEdit;
+      room.viewers = d.viewers || 1;
+      updateLiveBadge();
+      if (d.revision > room.revision) applyRemoteState(d.state, d.revision, notify);
+      return true;
+    } catch (e) { return false; }
+  }
   const defaultRole = () => ui.clientMode ? 'client' : 'designer';
   const isPanActive = () => ui.tool === 'pan' || ui.spacePan;
   const isTypingTarget = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -106,7 +254,7 @@
     if (!keys.includes(ui.cmpB) || ui.cmpB === ui.cmpA) ui.cmpB = keys[keys.length - 1] === ui.cmpA ? keys[0] : keys[keys.length - 1];
   }
   // E2E 시험용 읽기 창구
-  window.__siancheck = { get workspace() { return workspace; }, get state() { return state; }, ui, images };
+  window.__siancheck = { get workspace() { return workspace; }, get state() { return state; }, ui, images, room };
 
   // ---------- IndexedDB 로컬 이미지 저장소 (외부 전송 없음) ----------
   const assetStore = (function () {
@@ -272,6 +420,7 @@
     workspace.activeId = state.project.id;
   }
   function persistNow() {
+    if (room.id) { ui.saveState = 'saved'; renderSave(); return true; }
     try {
       state.project.updatedAtKst = C.kst(new Date(), false);
       localStorage.setItem(STORE_KEY, JSON.stringify(workspace));
@@ -282,18 +431,26 @@
   }
   let saveTimer;
   function save() {
+    if (room.id) return;
     ui.saveState = 'saving'; renderSave();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(persistNow, 150);
   }
   function hasUnpersistedUpload() {
+    if (room.id) return false;
     const pid = state.project.id;
     return allVersions().some(v => state.versions[v].source === 'upload' && !!state.versions[v].fileName && (idbFallback || !idbSaved[pid + ':' + v]));
   }
   function renderSave() {
     const el = $('#saveStatus');
     el.className = 'save' + (ui.saveState === 'saving' ? ' saving' : ui.saveState === 'failed' ? ' failed' : '');
-    el.textContent = ui.saveState === 'saving' ? '저장 중…' : ui.saveState === 'failed' ? '브라우저에 저장하지 못했습니다. 새로고침 전에 JSON으로 백업해 주세요.' : '이 브라우저에 저장됨';
+    if (room.id) {
+      el.textContent = ui.saveState === 'saving' ? '동기화 중…' : ui.saveState === 'failed' ? '동기화에 실패했습니다. 다시 시도해 주세요.' : '클라우드 실시간 동기화됨';
+      const ln = document.querySelector('.local-note');
+      if (ln) ln.textContent = '클라우드 룸 · 링크 보유자 실시간 공유';
+    } else {
+      el.textContent = ui.saveState === 'saving' ? '저장 중…' : ui.saveState === 'failed' ? '브라우저에 저장하지 못했습니다. 새로고침 전에 JSON으로 백업해 주세요.' : '이 브라우저에 저장됨';
+    }
     $('#sessionNote').hidden = !hasUnpersistedUpload();
   }
 
@@ -308,6 +465,7 @@
     }
     const resolveSrc = () => {
       if (ver.source === 'sample') return Promise.resolve(ver.src || 'assets/' + ver.fileName);
+      if (ver.source === 'remote') return Promise.resolve(ver.src || null);
       const cached = cacheFor(pid)[v];
       if (cached) return Promise.resolve(cached);
       return assetStore.get(pid, v).then(val => {
@@ -663,7 +821,8 @@
         ui.suppressClick = true;
         C.movePin(state, p.id, d.x, d.y);
         ui.selected = p.id;
-        save(); render(); focusKey('pin-' + p.id);
+        if (room.id) roomMutate('movePin', { pinId: p.id, x: d.x, y: d.y }).then(() => { render(); focusKey('pin-' + p.id); });
+        else { save(); render(); focusKey('pin-' + p.id); }
         announce('핀 ' + p.number + ' 위치를 옮겼습니다.');
       }
     });
@@ -740,10 +899,12 @@
     }
     render();
     if (from === 'canvas') {
+      if (isMobile()) setMobileTab('feedback');
       focusKey('pin-' + id);
       const card = document.getElementById('card-' + id);
       if (card) card.scrollIntoView({ block: isMobile() ? 'start' : 'nearest', behavior: mqReduce.matches ? 'auto' : 'smooth' });
     } else {
+      if (from === 'badge' && isMobile()) setMobileTab('canvas');
       focusKey((from === 'badge' ? 'badge-' : 'open-') + id);
       if (ui.showPins) revealPinOnCanvas(id, true, from === 'badge' && isMobile());
       if (from === 'card' && isMobile()) { const card = document.getElementById('card-' + id); if (card) card.scrollIntoView({ block: 'start' }); }
@@ -759,6 +920,7 @@
     render();
     if (!placing) {
       if (isMobile()) {
+        setMobileTab('feedback');
         const host = $('#composerHost');
         if (host) host.scrollIntoView({ block: 'start', behavior: mqReduce.matches ? 'auto' : 'smooth' });
       }
@@ -772,7 +934,7 @@
     render();
     focusKey('frame-' + (mode === 'side' ? 'v2' : mode));
   }
-  function submitComposer(e) {
+  async function submitComposer(e) {
     e.preventDefault();
     if (ui.busy.pin || !ui.draft || locked()) return;
     const input = Object.assign({}, ui.composer, { x: ui.draft.x, y: ui.draft.y, version: ui.draft.version });
@@ -784,8 +946,15 @@
     }
     ui.busy.pin = true;
     if (ui.clientMode) input.role = 'client';
-    const { pin } = C.addPin(state, input);
-    if (ui.clientMode) clientOwnedPins.add(pin.id);
+    let pin;
+    if (room.id) {
+      const m = await roomMutate('addPin', input);
+      if (!m) { ui.busy.pin = false; return; }
+      pin = state.pins[state.pins.length - 1];
+    } else {
+      pin = C.addPin(state, input).pin;
+    }
+    if (ui.clientMode && pin) clientOwnedPins.add(pin.id);
     ui.me = { author: pin.author, role: pin.role };
     saveAuthor(ui.me);
     ui.composer = { author: pin.author, role: pin.role, priority: ui.composer.priority, body: '' };
@@ -794,7 +963,6 @@
     save(); render();
     focusKey('open-' + pin.id);
     announce('핀 ' + pin.number + '를 등록했습니다.');
-    // 등록과 동시에 임시 핀·폼이 사라지므로 이후 클릭은 새 임시 핀 없이는 등록되지 않는다
     ui.busy.pin = false;
   }
   function composerEl() {
@@ -830,31 +998,45 @@
   }
 
   // ---------- 카드 ----------
-  function submitReply(e, p) {
+  async function submitReply(e, p) {
     e.preventDefault();
     if (locked() || ui.busy['reply-' + p.id]) return;
     const author = ui.me ? ui.me.author : (ui.replyMe.author || '');
     const role = ui.clientMode ? 'client' : (ui.me ? ui.me.role : (ui.replyMe.role || defaultRole()));
-    const res = C.addReply(state, p.id, { author, role, body: ui.replyDraft[p.id] || '' });
-    if (res.errors) {
-      ui.replyErr[p.id] = res.errors; render();
-      focusKey(res.errors.author && !ui.me ? 'r-author-' + p.id : 'reply-' + p.id);
+    const bodyText = ui.replyDraft[p.id] || '';
+    const errors = {};
+    if (C.isBlank(author)) errors.author = C.MSG.replyAuthorEmpty;
+    if (C.isBlank(bodyText)) errors.body = C.MSG.replyEmpty;
+    if (Object.keys(errors).length) {
+      ui.replyErr[p.id] = errors; render();
+      focusKey(errors.author && !ui.me ? 'r-author-' + p.id : 'reply-' + p.id);
       return;
     }
     ui.busy['reply-' + p.id] = true;
-    ui.me = { author: res.reply.author, role: res.reply.role };
+    if (room.id) {
+      const m = await roomMutate('addReply', { pinId: p.id, author, role, body: bodyText });
+      if (!m) { ui.busy['reply-' + p.id] = false; return; }
+    } else {
+      C.addReply(state, p.id, { author, role, body: bodyText });
+    }
+    ui.me = { author: author.trim(), role };
     saveAuthor(ui.me);
     ui.replyDraft[p.id] = ''; ui.replyErr[p.id] = {};
     save(); render(); focusKey('reply-' + p.id);
     announce('답글을 등록했습니다.');
     setTimeout(() => { ui.busy['reply-' + p.id] = false; }, 400);
   }
-  function toggleStatus(p) {
+  async function toggleStatus(p) {
     if (!canEditPin(p)) return;
     const to = p.status === 'resolved' ? 'open' : 'resolved';
     const before = listOrder();
-    C.setStatus(state, p.id, to);
-    save();
+    if (room.id) {
+      const m = await roomMutate('setStatus', { pinId: p.id, status: to });
+      if (!m) return;
+    } else {
+      C.setStatus(state, p.id, to);
+      save();
+    }
     const after = listOrder();
     let focusTarget = 'toggle-' + p.id;
     if (!after.includes(p.id)) {
@@ -872,57 +1054,78 @@
       title: '핀 ' + p.number + ' 삭제', desc: '이 핀의 요청과 답글이 함께 삭제됩니다.', ok: '삭제', opener,
       onOk: () => {
         const before = listOrder(); const i = before.indexOf(p.id);
-        const delRes = C.deletePin(state, p.id);
-        if (ui.selected === p.id) ui.selected = null;
-        save(); render();
-        const next = before[i + 1] || before[i - 1];
-        focusKey(next ? 'open-' + next : 'filter-' + ui.filter);
-        announce('핀 ' + p.number + ' 삭제를 완료했습니다.', false, delRes && delRes.removed ? () => {
-          if (C.restorePin(state, delRes.removed, delRes.index)) {
-            ui.selected = delRes.removed.id;
-            save(); render();
-            announce('핀 ' + delRes.removed.number + '을 복구했습니다.');
-          }
-        } : null);
+        const snapPin = C.clone(p);
+        const origIdx = state.pins.findIndex(x => x.id === p.id);
+        const finish = () => {
+          if (ui.selected === p.id) ui.selected = null;
+          render();
+          const next = before[i + 1] || before[i - 1];
+          focusKey(next ? 'open-' + next : 'filter-' + ui.filter);
+          announce('핀 ' + p.number + ' 삭제를 완료했습니다.', false, () => {
+            if (room.id) {
+              roomMutate('restorePin', { pin: snapPin, index: origIdx }).then(m => {
+                if (m) { ui.selected = snapPin.id; render(); announce('핀 ' + snapPin.number + '을 복구했습니다.'); }
+              });
+            } else if (C.restorePin(state, snapPin, origIdx)) {
+              ui.selected = snapPin.id;
+              save(); render();
+              announce('핀 ' + snapPin.number + '을 복구했습니다.');
+            }
+          });
+        };
+        if (room.id) roomMutate('deletePin', { pinId: p.id }).then(m => { if (m) finish(); });
+        else { C.deletePin(state, p.id); save(); finish(); }
         return false; // 초점은 위에서 지정
       }
     });
   }
   function listOrder() { return C.filterPins(C.sortPinsBy(scopedPins(), ui.sort), ui.filter, ui.search).map(p => p.id); }
   function startEditPin(p) {
-    if (locked()) return;
+    if (!canEditPin(p)) return;
     ui.selected = p.id;
     ui.editingPin = { id: p.id, body: p.body, priority: p.priority, err: '' };
     render();
     focusKey('edit-body-' + p.id);
   }
-  function submitEditPin(e, p) {
+  async function submitEditPin(e, p) {
     e.preventDefault();
-    if (locked() || !ui.editingPin || ui.editingPin.id !== p.id) return;
-    const res = C.updatePin(state, p.id, { body: ui.editingPin.body, priority: ui.editingPin.priority });
-    if (res.errors) {
-      ui.editingPin.err = res.errors.body;
-      render();
-      focusKey('edit-body-' + p.id);
-      return;
+    if (!canEditPin(p) || !ui.editingPin || ui.editingPin.id !== p.id) return;
+    if (C.isBlank(ui.editingPin.body)) {
+      ui.editingPin.err = C.MSG.bodyEmpty; render(); focusKey('edit-body-' + p.id); return;
+    }
+    const payload = { pinId: p.id, body: ui.editingPin.body, priority: ui.editingPin.priority };
+    if (room.id) {
+      const m = await roomMutate('updatePin', payload);
+      if (!m) return;
+    } else {
+      C.updatePin(state, p.id, payload);
+      save();
     }
     ui.editingPin = null;
-    save(); render();
+    render();
     focusKey('open-' + p.id);
     announce('핀 ' + p.number + ' 내용을 수정했습니다.');
   }
 
   function startAdjust(p) {
-    if (locked()) return;
+    if (!canEditPin(p)) return;
     if (ui.adjusting && ui.adjusting.id === p.id) { commitAdjust(); return; }
     ui.adjusting = { id: p.id, x: p.x, y: p.y };
     render(); focusKey('adjust-' + p.id);
   }
   function commitAdjust() {
     const a = ui.adjusting; if (!a) return;
-    const p = C.movePin(state, a.id, a.x, a.y);
-    ui.adjusting = null; save(); render(); focusKey('adjust-' + a.id);
-    announce('핀 ' + p.number + ' 위치를 옮겼습니다.');
+    const p = C.findPin(state, a.id);
+    ui.adjusting = null;
+    if (room.id) {
+      roomMutate('movePin', { pinId: a.id, x: a.x, y: a.y }).then(m => {
+        if (m) { render(); focusKey('adjust-' + a.id); if (p) announce('핀 ' + p.number + ' 위치를 옮겼습니다.'); }
+      });
+      return;
+    }
+    const moved = C.movePin(state, a.id, a.x, a.y);
+    save(); render(); focusKey('adjust-' + a.id);
+    if (moved) announce('핀 ' + moved.number + ' 위치를 옮겼습니다.');
   }
   function adjustKey(e, p) {
     const a = ui.adjusting;
@@ -1029,6 +1232,7 @@
     const scope = scopedPins();
     const c = C.counts(scope);
     $('#cTotal').textContent = c.total; $('#cReq').textContent = c.openRequired; $('#cSug').textContent = c.openSuggestion; $('#cRes').textContent = c.resolved;
+    if ($('#mTabCount')) $('#mTabCount').textContent = c.total;
     const prevOpen = C.isVersionId(ui.view) ? C.openPinsBeforeVersion(state.pins, ui.view, state) : [];
     $('#prevOpenBar').hidden = prevOpen.length === 0;
     $('#showPrevOpen').checked = !!ui.showPrevOpen;
@@ -1135,8 +1339,9 @@
       : (allSample ? '가상 예시 시안 · ' : '') + '시안을 탭해 수정 핀을 남기세요';
     document.body.classList.toggle('is-locked', lk);
     document.body.classList.toggle('client-mode', !!ui.clientMode);
-    document.body.classList.toggle('url-client-mode', URL_CLIENT_MODE);
-    if ($('#clientFixedBadge')) $('#clientFixedBadge').hidden = !(URL_CLIENT_MODE && ui.clientMode);
+    document.body.classList.toggle('url-client-mode', isUrlGuest());
+    if ($('#clientFixedBadge')) $('#clientFixedBadge').hidden = !(isUrlGuest() && ui.clientMode);
+    updateLiveBadge();
     const cmBtn = $('#clientModeBtn');
     if (cmBtn) {
       cmBtn.setAttribute('aria-pressed', String(!!ui.clientMode));
@@ -1264,19 +1469,81 @@
     if (r !== false && cfg.opener && document.contains(cfg.opener) && cfg.opener.offsetParent !== null && !cfg.opener.disabled) cfg.opener.focus();
   });
 
-  // ---------- 요금 · 링크 공유 · 단축키 ----------
+  // ---------- 요금 · 실시간 클라우드 공유 · 단축키 ----------
   $('#pricingBtn').addEventListener('click', e => openModal('pricingModal', e.currentTarget));
+  function renderShareModal() {
+    const isLive = !!room.id;
+    if ($('#shareCreatePane')) $('#shareCreatePane').hidden = isLive;
+    if ($('#shareLivePane')) $('#shareLivePane').hidden = !isLive;
+    if ($('#shareCreateErr')) $('#shareCreateErr').textContent = '';
+    if (isLive) {
+      const base = location.origin + '/r/' + room.id + '?lang=' + DEMO_LANG;
+      if ($('#shareClientUrl')) $('#shareClientUrl').value = base;
+      if ($('#shareEditorWrap')) $('#shareEditorWrap').hidden = !room.canEdit;
+      if ($('#shareEditorUrl')) $('#shareEditorUrl').value = room.canEdit ? (base + '&k=' + room.editKey) : '';
+    }
+  }
   if ($('#shareBtn')) {
     $('#shareBtn').addEventListener('click', e => {
-      const url = location.origin + '/demo?lang=' + DEMO_LANG + '&mode=client';
-      if ($('#shareLinkInput')) $('#shareLinkInput').value = url;
-      openModal('shareModal', e.currentTarget, '#shareCopyLinkBtn');
+      renderShareModal();
+      openModal('shareModal', e.currentTarget, room.id ? '#shareCopyClientBtn' : '#shareCreateLiveBtn');
     });
   }
-  if ($('#shareCopyLinkBtn')) {
-    $('#shareCopyLinkBtn').addEventListener('click', () => {
-      const url = $('#shareLinkInput') ? $('#shareLinkInput').value : (location.origin + '/demo?lang=' + DEMO_LANG + '&mode=client');
-      copyText(url).then(() => { closeModal('shareModal'); announce('클라이언트 미리보기 링크를 복사했습니다.'); });
+  if ($('#shareCreateLiveBtn')) {
+    $('#shareCreateLiveBtn').addEventListener('click', async () => {
+      const btn = $('#shareCreateLiveBtn');
+      const errEl = $('#shareCreateErr');
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = '클라우드 룸 생성 중…';
+      if (errEl) errEl.textContent = '';
+      try {
+        const imgs = {};
+        for (const v of allVersions()) {
+          if (state.versions[v].source === 'upload' && state.versions[v].fileName) {
+            const raw = cacheFor(state.project.id)[v] || await assetStore.get(state.project.id, v);
+            if (raw) imgs[v] = await compressDataUrlIfNeeded(raw);
+          }
+        }
+        const res = await fetch('/api/rooms', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state, images: imgs })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'ROOM_FAILED');
+        room.id = data.roomId;
+        room.editKey = data.editKey;
+        room.canEdit = true;
+        room.revision = data.revision;
+        room.viewers = 1;
+        state = data.state;
+        workspace.projects = [state];
+        workspace.activeId = state.project.id;
+        try {
+          history.replaceState(null, '', '/r/' + room.id + '?lang=' + DEMO_LANG + '&k=' + encodeURIComponent(room.editKey));
+        } catch (e) {}
+        connectRoomStream();
+        await loadImages();
+        render();
+        renderShareModal();
+        announce('실시간 클라우드 링크를 만들었습니다.');
+      } catch (e) {
+        if (errEl) errEl.textContent = '동기화에 실패했습니다. 다시 시도해 주세요.';
+      } finally {
+        btn.disabled = false; btn.textContent = '실시간 클라우드 링크 만들기';
+      }
+    });
+  }
+  if ($('#shareCopyClientBtn')) {
+    $('#shareCopyClientBtn').addEventListener('click', () => {
+      const url = $('#shareClientUrl') ? $('#shareClientUrl').value : '';
+      if (url) copyText(url).then(() => announce('클라이언트 공유 링크를 복사했습니다.'));
+    });
+  }
+  if ($('#shareCopyEditorBtn')) {
+    $('#shareCopyEditorBtn').addEventListener('click', () => {
+      const url = $('#shareEditorUrl') ? $('#shareEditorUrl').value : '';
+      if (url) copyText(url).then(() => announce('에이전시 편집 링크를 복사했습니다.'));
     });
   }
   if ($('#shareOpenClientBtn')) {
@@ -1291,6 +1558,8 @@
   if ($('#ratioSwitchSide')) {
     $('#ratioSwitchSide').addEventListener('click', () => setView('side'));
   }
+  if ($('#mTabCanvas')) $('#mTabCanvas').addEventListener('click', () => setMobileTab('canvas'));
+  if ($('#mTabFeedback')) $('#mTabFeedback').addEventListener('click', () => setMobileTab('feedback'));
 
   // ---------- 프로젝트 관리 및 정보 편집 ----------
   let projectTab = 'info';
@@ -1430,24 +1699,31 @@
   $('#tabProjectList').addEventListener('click', () => setProjectTab('list'));
   $('#pjName').addEventListener('input', () => { if (!C.isBlank($('#pjName').value)) setFieldError($('#pjName'), $('#pjNameErr'), ''); });
   $('#newPjName').addEventListener('input', () => { if (!C.isBlank($('#newPjName').value)) setFieldError($('#newPjName'), $('#newPjErr'), ''); });
-  $('#projectInfoPane').addEventListener('submit', e => {
+  $('#projectInfoPane').addEventListener('submit', async e => {
     e.preventDefault();
     if (locked()) return;
-    const res = C.updateProjectMeta(state, {
+    const payload = {
       name: $('#pjName').value,
       client: $('#pjClient').value,
       agency: $('#pjAgency').value,
       v1Label: $('#pjV1Label').value,
       v2Label: $('#pjV2Label').value
-    }, new Date(), projectIds());
-    if (res.errors) {
-      setFieldError($('#pjName'), $('#pjNameErr'), res.errors.name);
+    };
+    if (C.isBlank(payload.name)) {
+      setFieldError($('#pjName'), $('#pjNameErr'), C.MSG.projectNameEmpty);
       $('#pjName').focus();
       return;
     }
-    workspace.activeId = res.newId;
-    assetStore.migrateProjectId(res.oldId, res.newId);
-    persistNow();
+    if (room.id) {
+      const m = await roomMutate('updateProject', payload);
+      if (!m) return;
+    } else {
+      const res = C.updateProjectMeta(state, payload, new Date(), projectIds());
+      if (res.errors) { setFieldError($('#pjName'), $('#pjNameErr'), res.errors.name); $('#pjName').focus(); return; }
+      workspace.activeId = res.newId;
+      assetStore.migrateProjectId(res.oldId, res.newId);
+      persistNow();
+    }
     closeModal('projectModal');
     render();
     announce('프로젝트 정보를 저장했습니다.');
@@ -1571,23 +1847,131 @@
     const nextNum = keys.length + 1;
     $('#addVersionBtn').disabled = !canAdd;
     $('#addVersionBtn').textContent = canAdd ? '+ 새 버전 추가 (V' + nextNum + ')' : '최대 6버전 (V6)';
+    const targetSel = $('#importTargetVer');
+    if (targetSel) {
+      const prevVal = targetSel.value;
+      targetSel.textContent = '';
+      for (const k of keys) targetSel.append(h('option', { value: k }, vLabel(k)));
+      const defTarget = keys.includes(prevVal) ? prevVal : (keys.find(k => versionIsEmpty(k)) || keys[keys.length - 1]);
+      targetSel.value = defTarget;
+    }
     const hasPending = keys.some(v => !!pending[v]);
     $('#uploadApply').disabled = !hasPending || !!ui.busy.upload;
   }
-  $('#addVersionBtn').addEventListener('click', () => {
+  function loadDataUrlIntoSlot(v, name, url) {
+    return new Promise(resolve => {
+      const im = new Image();
+      im.onload = () => {
+        if (!im.naturalWidth || !im.naturalHeight) { setSlotError(v, '이미지를 읽을 수 없습니다. 다른 파일을 선택해 주세요.'); resolve(false); return; }
+        pending[v] = { name, url, w: im.naturalWidth, h: im.naturalHeight };
+        renderUploadSlots();
+        resolve(true);
+      };
+      im.onerror = () => { setSlotError(v, '이미지를 읽을 수 없습니다. 다른 파일을 선택해 주세요.'); resolve(false); };
+      im.src = url;
+    });
+  }
+  if ($('#captureScreenBtn')) {
+    $('#captureScreenBtn').addEventListener('click', async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        announce('이 브라우저에서는 화면 캡처를 지원하지 않습니다. 스크린샷 후 Ctrl+V로 붙여넣으세요.', true);
+        return;
+      }
+      const target = ($('#importTargetVer') && $('#importTargetVer').value) || allVersions()[allVersions().length - 1];
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'never' }, audio: false });
+        const video = document.createElement('video');
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play();
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const c = document.createElement('canvas');
+        c.width = video.videoWidth || 1280;
+        c.height = video.videoHeight || 720;
+        c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+        stream.getTracks().forEach(t => t.stop());
+        const rawUrl = c.toDataURL('image/png');
+        const finalUrl = await compressDataUrlIfNeeded(rawUrl);
+        const ok = await loadDataUrlIntoSlot(target, 'screen-capture-' + Date.now().toString(36) + '.png', finalUrl);
+        if (ok) announce('화면 캡처 이미지를 ' + vLabel(target) + ' 슬롯에 넣었습니다.');
+      } catch (e) {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        announce('화면 캡처가 취소되었습니다.');
+      }
+    });
+  }
+  if ($('#figmaToggleBtn')) {
+    $('#figmaToggleBtn').addEventListener('click', () => {
+      const box = $('#figmaBox');
+      const open = box.hidden;
+      box.hidden = !open;
+      $('#figmaToggleBtn').setAttribute('aria-expanded', String(open));
+      if (open) {
+        try { const saved = sessionStorage.getItem('siancheck.figma.token'); if (saved && !$('#figmaToken').value) $('#figmaToken').value = saved; } catch (e) {}
+        $('#figmaUrl').focus();
+      }
+    });
+  }
+  if ($('#figmaFetchBtn')) {
+    $('#figmaFetchBtn').addEventListener('click', async () => {
+      const urlVal = ($('#figmaUrl').value || '').trim();
+      const tokenVal = ($('#figmaToken').value || '').trim();
+      const errEl = $('#figmaErr');
+      const btn = $('#figmaFetchBtn');
+      errEl.textContent = '';
+      if (!urlVal || !tokenVal) { errEl.textContent = '피그마 프레임 URL과 개인 토큰을 입력해 주세요.'; return; }
+      try { sessionStorage.setItem('siancheck.figma.token', tokenVal); } catch (e) {}
+      const target = ($('#importTargetVer') && $('#importTargetVer').value) || allVersions()[allVersions().length - 1];
+      btn.disabled = true; btn.textContent = '피그마에서 가져오는 중…';
+      try {
+        const res = await fetch('/api/figma/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: urlVal, token: tokenVal })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'FIGMA_FAILED');
+        const finalUrl = await compressDataUrlIfNeeded(data.dataUrl);
+        const ok = await loadDataUrlIntoSlot(target, data.fileName || 'figma-frame.png', finalUrl);
+        if (ok) {
+          $('#figmaBox').hidden = true;
+          $('#figmaToggleBtn').setAttribute('aria-expanded', 'false');
+          announce('피그마 프레임을 ' + vLabel(target) + ' 슬롯에 가져왔습니다.');
+        }
+      } catch (e) {
+        errEl.textContent = '피그마 프레임을 가져오지 못했습니다. 프레임 URL(node-id 포함)과 토큰 권한을 확인해 주세요.';
+      } finally {
+        btn.disabled = false; btn.textContent = '피그마 프레임 가져오기';
+      }
+    });
+  }
+  $('#addVersionBtn').addEventListener('click', async () => {
     if (locked()) return;
-    const res = C.addVersion(state, '', new Date());
-    if (res.error) { announce(res.error, true); return; }
-    const vid = res.version.id;
-    images[vid] = { status: 'empty', src: null, w: 864, h: 1152 };
-    ui.cmpB = vid;
+    let label = '';
+    if (room.id) {
+      const m = await roomMutate('addVersion', {});
+      if (!m) return;
+      const keys = allVersions();
+      const vid = keys[keys.length - 1];
+      label = vLabel(vid);
+      images[vid] = { status: 'empty', src: null, w: 864, h: 1152 };
+      ui.cmpB = vid;
+    } else {
+      const res = C.addVersion(state, '', new Date());
+      if (res.error) { announce(res.error, true); return; }
+      const vid = res.version.id;
+      label = res.version.label;
+      images[vid] = { status: 'empty', src: null, w: 864, h: 1152 };
+      ui.cmpB = vid;
+      persistNow();
+    }
     // 새 버전 추가 시 기존 핀 유지가 안전하다
     const keepRadio = document.querySelector('input[name="upPinMode"][value="keep"]');
     if (keepRadio) { keepRadio.checked = true; updateUploadPinNote(); }
-    persistNow();
     renderUploadSlots();
     renderHeader();
-    announce(res.version.label + ' 슬롯을 추가했습니다. 시안 파일을 올려 주세요.');
+    announce(label + ' 슬롯을 추가했습니다. 시안 파일을 올려 주세요.');
   });
   document.addEventListener('paste', e => {
     if ($('#uploadModal').hidden || locked()) return;
@@ -1632,19 +2016,66 @@
     };
     reader.readAsDataURL(file);
   }
-  $('#uploadApply').addEventListener('click', () => {
+  $('#uploadApply').addEventListener('click', async () => {
     if (ui.busy.upload || locked()) return;
     const keys = allVersions();
     const pendingKeys = keys.filter(v => !!pending[v]);
     if (!pendingKeys.length) return;
     const done = [];
     ui.busy.upload = true;
+    $('#uploadApply').disabled = true;
     const wasSynthetic = state.project.isSynthetic;
     const customName = ($('#upProjectName').value || '').trim().slice(0, 80);
     const pinModeEl = document.querySelector('input[name="upPinMode"]:checked');
     const shouldClearPins = state.pins.length > 0 && pinModeEl && pinModeEl.value === 'clear';
     const lastPending = pending[pendingKeys[pendingKeys.length - 1]];
     const firstFile = lastPending.name.replace(/\.[^.]+$/, '');
+
+    if (room.id) {
+      try {
+        for (let i = 0; i < pendingKeys.length; i++) {
+          const v = pendingKeys[i];
+          const p = pending[v];
+          const compressed = await compressDataUrlIfNeeded(p.url);
+          const res = await fetch('/api/rooms/' + encodeURIComponent(room.id) + '/assets/' + v, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              editKey: room.editKey,
+              dataUrl: compressed,
+              fileName: p.name,
+              width: p.w,
+              height: p.h,
+              clearPins: i === 0 && shouldClearPins,
+              projectName: i === 0 ? (customName || (wasSynthetic ? (firstFile || '내 시안 프로젝트') : '')) : ''
+            })
+          });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.error || 'UPLOAD_FAILED');
+          room.revision = body.revision;
+          state = body.state;
+          workspace.projects = [state];
+          workspace.activeId = state.project.id;
+          done.push(v);
+          delete pending[v];
+        }
+        if (shouldClearPins) { ui.selected = null; ui.draft = null; ui.adjusting = null; }
+        ui.view = done[done.length - 1];
+        ui.cmpB = done[done.length - 1];
+        ensureComparePair();
+        ui.scaleMode = 'auto'; ui.scale = null;
+        closeModal('uploadModal');
+        await loadImages();
+        render();
+        announce(done.map(vLabel).join('·') + ' 시안을 적용했습니다.' + (shouldClearPins ? ' 기존 핀을 비웠습니다.' : ''));
+      } catch (e) {
+        announce('동기화에 실패했습니다. 다시 시도해 주세요.', true);
+      } finally {
+        ui.busy.upload = false;
+        $('#uploadApply').disabled = false;
+      }
+      return;
+    }
 
     const promo = C.promoteSyntheticProject(state, new Date(), projectIds());
     if (customName) state.project.name = customName;
@@ -1663,7 +2094,7 @@
     for (const v of pendingKeys) {
       const p = pending[v];
       cacheFor(pid)[v] = p.url;
-      state.versions[v] = Object.assign({}, state.versions[v], { source: 'upload', fileName: p.name, src: null, width: p.w, height: p.h, uploadedAtKst: C.kst(new Date(), false) });
+      state.versions[v] = Object.assign({}, state.versions[v], { source: 'upload', fileName: p.name, src: null, width: p.w, height: p.h, uploadedAtKst: C.kst(new Date(), false), uploadedAtIso: new Date().toISOString() });
       images[v] = { status: 'ok', src: p.url, w: p.w, h: p.h };
       idbTasks.push(assetStore.set(pid, v, p.url));
       done.push(v);
@@ -1759,21 +2190,34 @@
     ui.busy.approve = true;
     const btn = $('#approveConfirm'); btn.disabled = true; btn.textContent = '승인 기록 중…';
     const sha256 = await computeSha256(images[version].src);
-    const prev = state.approval;
-    const res = C.approve(state, Object.assign({}, input, { sha256 }), new Date());
-    clearTimeout(saveTimer);
-    if (res.errors || !persistNow()) {
-      state.approval = prev;
-      btn.disabled = false; btn.textContent = '최종 승인 확정'; ui.busy.approve = false;
-      $('#apFormErr').textContent = '승인을 기록하지 못했습니다. 다시 시도해 주세요.';
-      return;
+    const fullInput = Object.assign({}, input, { sha256 });
+    let apObj;
+    if (room.id) {
+      const m = await roomMutate('approve', fullInput);
+      if (!m) {
+        btn.disabled = false; btn.textContent = '최종 승인 확정'; ui.busy.approve = false;
+        $('#apFormErr').textContent = '승인을 기록하지 못했습니다. 다시 시도해 주세요.';
+        return;
+      }
+      apObj = state.approval;
+    } else {
+      const prev = state.approval;
+      const res = C.approve(state, fullInput, new Date());
+      clearTimeout(saveTimer);
+      if (res.errors || !persistNow()) {
+        state.approval = prev;
+        btn.disabled = false; btn.textContent = '최종 승인 확정'; ui.busy.approve = false;
+        $('#apFormErr').textContent = '승인을 기록하지 못했습니다. 다시 시도해 주세요.';
+        return;
+      }
+      apObj = res.approval;
     }
-    ui.view = res.approval.version; ui.scaleMode = 'auto'; ui.scale = null; ui.draft = null; ui.adjusting = null;
+    ui.view = apObj.version; ui.scaleMode = 'auto'; ui.scale = null; ui.draft = null; ui.adjusting = null;
     guardClicks(400);
     closeModal('approveModal', false);
     render();
     $('#printBtn').focus();
-    announce('최종 승인 완료 (' + vLabel(version) + ') · ' + fmtTime(res.approval.approvedAtKst, res.approval.approvedAtIso, true));
+    announce('최종 승인 완료 (' + vLabel(version) + ') · ' + fmtTime(apObj.approvedAtKst, apObj.approvedAtIso, true));
     ui.busy.approve = false;
   });
   $('#unlockBtn').addEventListener('click', e => {
@@ -1781,7 +2225,13 @@
       title: '승인 잠금을 해제할까요?',
       desc: '현재 승인이 해제되며, 해제 사유는 승인 감사 이력에 영구 기록됩니다.',
       ok: '잠금 해제', withReason: true, opener: e.currentTarget,
-      onOk: reason => { C.unlock(state, reason, new Date()); save(); render(); $('#approveBtn').focus(); announce('승인 잠금을 해제했습니다.'); return false; }
+      onOk: reason => {
+        if (room.id) {
+          roomMutate('unlock', { reason }).then(m => { if (m) { render(); $('#approveBtn').focus(); announce('승인 잠금을 해제했습니다.'); } });
+          return false;
+        }
+        C.unlock(state, reason, new Date()); save(); render(); $('#approveBtn').focus(); announce('승인 잠금을 해제했습니다.'); return false;
+      }
     });
   });
 
@@ -2209,19 +2659,38 @@
   // ---------- 시작 ----------
   workspace = loadStoredWorkspace();
   syncActiveState();
-  if (!C.findPin(state, ui.selected)) ui.selected = null;
-  const initKeys = allVersions();
-  if (locked()) ui.view = state.approval.version;
-  else {
-    const nonEmpty = initKeys.filter(v => !versionIsEmpty(v));
-    ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : initKeys[0];
+  function finishBoot() {
+    if (!C.findPin(state, ui.selected)) ui.selected = null;
+    const initKeys = allVersions();
+    if (locked()) ui.view = state.approval.version;
+    else {
+      const nonEmpty = initKeys.filter(v => !versionIsEmpty(v));
+      ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : initKeys[0];
+    }
+    ensureComparePair();
+    for (const v of initKeys) {
+      const ver = state.versions[v];
+      if (ver.source === 'upload' && !ver.fileName) images[v] = { status: 'empty', src: null, w: ver.width || 864, h: ver.height || 1152 };
+      else images[v] = { status: 'loading', src: (ver.source === 'sample' || ver.source === 'remote') ? ver.src : null, w: ver.width || 864, h: ver.height || 1152 };
+    }
+    setMobileTab('canvas');
+    render();
+    loadImages();
   }
-  ensureComparePair();
-  for (const v of initKeys) {
-    const ver = state.versions[v];
-    if (ver.source === 'upload' && !ver.fileName) images[v] = { status: 'empty', src: null, w: ver.width || 864, h: ver.height || 1152 };
-    else images[v] = { status: 'loading', src: ver.source === 'sample' ? ver.src : null, w: ver.width || 864, h: ver.height || 1152 };
+  if (room.id) {
+    fetchRoomSnapshot(false).then(ok => {
+      if (!ok) {
+        room.id = null;
+        announce('클라우드 연결을 불러오지 못했습니다.', true);
+        finishBoot();
+        return;
+      }
+      ui.clientMode = !room.canEdit;
+      if (ui.clientMode) { ui.composer.role = 'client'; if (ui.me) ui.me.role = 'client'; }
+      connectRoomStream();
+      finishBoot();
+    });
+  } else {
+    finishBoot();
   }
-  render();
-  loadImages();
 })();

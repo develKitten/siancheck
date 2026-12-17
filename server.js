@@ -1,5 +1,5 @@
-// 시안체크 공개 런칭 서버: 랜딩(/), 체험 샌드박스(/demo), 사전신청과 방문 계측 API
-// 실행: node server.js (PORT 기본 4173, HOST 기본 0.0.0.0, DATA_DIR 기본 ./data, ADMIN_TOKEN을 설정해야 관리 API가 열린다)
+// 시안체크 공개 런칭 서버: SSR 다국어 랜딩(/), 로컬 체험(/demo), 실시간 클라우드 공유룸(/r/:id + SSE), 피그마 연동, 사전신청·계측 API
+// 실행: node server.js (PORT 기본 4173, HOST 기본 0.0.0.0, DATA_DIR 기본 ./data, DATABASE_URL, ADMIN_TOKEN)
 'use strict';
 const http = require('node:http');
 const crypto = require('node:crypto');
@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { createStore } = require('./db.js');
+const Core = require('./public/demo/core.js');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TYPES = {
@@ -17,21 +18,83 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Frame-Options': 'DENY',
-  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), display-capture=(self)',
   // Pretendard 웹폰트만 외부(jsDelivr)에서 받는다
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' blob: data:; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; img-src 'self' blob: data:; media-src blob:; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
 };
 const BODY_LIMIT = 16 * 1024;
+const MUTATE_BODY_LIMIT = 64 * 1024;
+const ASSET_BODY_LIMIT = 8 * 1024 * 1024;
+const ROOM_CREATE_BODY_LIMIT = 18 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const WINDOW_MS = 60 * 1000;
 const WAITLIST_PER_MINUTE = 10;
 const TRACK_PER_MINUTE = 120;
+const ROOM_CREATE_PER_MINUTE = 12;
+const ROOM_MUTATE_PER_MINUTE = 90;
+const FIGMA_PER_MINUTE = 20;
 const PLANS = ['free', 'solo', 'studio', 'pro'];
 const EVENTS = ['pageview', 'demo_open', 'pricing_view'];
 const EMAIL = /^[^\s@<>"(),:;\\[\]]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 const BOT = /bot\b|crawl|spider|slurp|scrap|preview|headless|lighthouse|monitor|uptime|facebookexternalhit|curl|wget|python|axios|node|okhttp|go-http|java\//i;
+const ROOM_ID_RE = /^[A-Za-z0-9_-]{8,24}$/;
+const DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/;
 
 class HttpError extends Error {
   constructor(status, code, extra) { super(code); this.status = status; this.code = code; this.extra = extra; }
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function unescapeHtml(s) {
+  return String(s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'");
+}
+
+// 서버 측 영어 랜딩 SSR: ?lang=en 또는 비한국어 요청 시 JS 실행 전에도 100% 영문 HTML 반환
+function renderLandingEn(koHtml) {
+  let html = koHtml
+    .replace('<html lang="ko">', '<html lang="en">')
+    .replace(/<title>[^<]*<\/title>/, '<title>SIANCHECK — Design Feedback &amp; Client Sign-off</title>')
+    .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="One link for pinned client feedback, live revision compare, and final design sign-off.">')
+    .replace(/<meta property="og:title" content="[^"]*">/, '<meta property="og:title" content="SIANCHECK — Design Feedback &amp; Client Sign-off">')
+    .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="One link for pinned client feedback, live revision compare, and final design sign-off.">')
+    .replace(/(<button[^>]*id="trialSubmit"[^>]*>)[^<]*(<\/button>)/, '$1Join the free trial$2');
+
+  // data-en-src / data-en-alt / data-en-aria-label 속성 치환 (data-ko-* 보존)
+  for (const attr of ['src', 'alt', 'aria-label']) {
+    const tagRe = new RegExp(`<([a-z0-9]+)\\b([^>]*\\bdata-en-${attr}="([^"]*)"[^>]*)>`, 'gi');
+    html = html.replace(tagRe, (full, tag, attrs, enVal) => {
+      const origRe = new RegExp(`\\b${attr}="([^"]*)"`, 'i');
+      const m = origRe.exec(attrs);
+      if (!m) return full;
+      const koVal = m[1];
+      const nextAttrs = attrs.replace(origRe, `${attr}="${enVal}" data-ko-${attr}="${koVal}"`);
+      return `<${tag}${nextAttrs}>`;
+    });
+  }
+  // data-en 텍스트 치환 (data-ko 보존)
+  html = html.replace(/<([a-z0-9]+)\b([^>]*\bdata-en="([^"]*)"[^>]*)>([^<]*)<\/\1>/gi, (full, tag, attrs, enVal, koVal) => {
+    const koEsc = escapeAttr(unescapeHtml(koVal));
+    return `<${tag}${attrs} data-ko="${koEsc}">${enVal}</${tag}>`;
+  });
+  // data-keep-lang 링크에 ?lang=en 부여
+  html = html.replace(/<a\b([^>]*\bdata-keep-lang\b[^>]*)>/gi, (full, attrs) => {
+    return '<a' + attrs.replace(/\bhref="([^"?#]*)(?:\?[^"#]*)?(#[^"]*)?"/i, 'href="$1?lang=en$2"') + '>';
+  });
+  // KO/EN 버튼 aria-pressed 초기값
+  html = html.replace(/(<button[^>]*data-lang="en"[^>]*)(>)/i, '$1 aria-pressed="true"$2');
+  html = html.replace(/(<button[^>]*data-lang="ko"[^>]*)(>)/i, '$1 aria-pressed="false"$2');
+  return html;
+}
+
+function packFile(type, buf) {
+  return {
+    type,
+    body: buf,
+    gzip: /^text|svg/.test(type) ? zlib.gzipSync(buf) : null,
+    etag: '"' + crypto.createHash('sha256').update(buf).digest('hex').slice(0, 24) + '"'
+  };
 }
 
 // 공개 파일을 기동할 때 한 번 읽어 둔다. 목록에 없는 경로는 열 수 없다
@@ -43,14 +106,16 @@ function loadPublic() {
       if (entry.isDirectory()) { walk(full, url + entry.name + '/'); continue; }
       if (!entry.isFile() || !type) continue;
       const body = fs.readFileSync(full);
-      const file = { type, body, gzip: /^text|svg/.test(type) ? zlib.gzipSync(body) : null, etag: '"' + crypto.createHash('sha256').update(body).digest('hex').slice(0, 24) + '"' };
+      const file = packFile(type, body);
       if (entry.name !== 'index.html') { files.set(url + entry.name, file); continue; }
       files.set(url, file);
       if (url !== '/') files.set(url.slice(0, -1), file);
     }
   };
   walk(PUBLIC_DIR, '/');
-  return files;
+  const landingKo = files.get('/');
+  const landingEn = packFile(landingKo.type, Buffer.from(renderLandingEn(landingKo.body.toString('utf8')), 'utf8'));
+  return { files, landingKo, landingEn };
 }
 
 // 키별로 최근 1분의 요청 수를 제한한다
@@ -66,18 +131,17 @@ function rateLimiter(max) {
   };
 }
 
-async function readJson(req) {
-  // JSON만 받으면 다른 사이트의 폼이 사전신청을 대신 보낼 수 없다
+async function readJson(req, limit) {
+  const maxBytes = limit || BODY_LIMIT;
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'JSON_REQUIRED');
   const chunks = [];
   let size = 0;
-  // 한도를 넘어도 연결을 끊지 않고 나머지를 버려야 클라이언트가 413 응답을 받는다
   for await (const chunk of req) {
     size += chunk.length;
-    if (size <= BODY_LIMIT) chunks.push(chunk);
-    else if (size > BODY_LIMIT * 64) break;
+    if (size <= maxBytes) chunks.push(chunk);
+    else if (size > maxBytes * 4) break;
   }
-  if (size > BODY_LIMIT) throw new HttpError(413, 'TOO_LARGE');
+  if (size > maxBytes) throw new HttpError(413, 'TOO_LARGE');
   let value;
   try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (e) { throw new HttpError(400, 'INVALID_JSON'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'INVALID_JSON');
@@ -88,6 +152,29 @@ const text = v => typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000B\u000C\
 const slug = v => text(v).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
 const readUtm = b => ({ source: slug(b.utm_source) || 'direct', medium: slug(b.utm_medium), campaign: slug(b.utm_campaign) });
 const readLang = b => b.lang === 'en' ? 'en' : 'ko';
+
+function parseDataUrl(dataUrl) {
+  if (typeof dataUrl !== 'string') throw new HttpError(400, 'INVALID_IMAGE');
+  const m = DATA_URL_RE.exec(dataUrl);
+  if (!m) throw new HttpError(400, 'INVALID_IMAGE');
+  const mime = m[1].toLowerCase();
+  const b64 = m[2].replace(/\s+/g, '');
+  const raw = Buffer.from(b64, 'base64');
+  if (!raw.length || raw.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'IMAGE_TOO_LARGE');
+  return { mime, b64, bytes: raw.length };
+}
+
+function parseFigmaUrl(rawUrl) {
+  let u;
+  try { u = new URL(String(rawUrl || '').trim()); } catch (e) { return null; }
+  if (!/^https?:$/i.test(u.protocol) || !/(^|\.)figma\.com$/i.test(u.hostname)) return null;
+  const m = /\/(?:file|design|proto|board)\/([A-Za-z0-9]{10,64})(?:\/|$)/i.exec(u.pathname);
+  if (!m) return null;
+  const rawNode = (u.searchParams.get('node-id') || '').trim();
+  const nodeId = rawNode.replace(/-/g, ':');
+  if (!/^[0-9]+:[0-9]+$/.test(nodeId)) return null;
+  return { fileKey: m[1], nodeId };
+}
 
 function readApplication(body) {
   const v = { company: text(body.company), email: text(body.email).toLowerCase(), plan: text(body.plan) || 'studio', memo: text(body.memo), lang: readLang(body), utm: readUtm(body) };
@@ -102,11 +189,32 @@ function readApplication(body) {
 }
 
 function createServer(options) {
-  const opt = Object.assign({ port: 4173, host: '0.0.0.0', dataDir: './data', databaseUrl: '', adminToken: '', onRender: false, log: console.log }, options);
-  const files = loadPublic();
+  const opt = Object.assign({ port: 4173, host: '0.0.0.0', dataDir: './data', databaseUrl: '', adminToken: '', onRender: false, log: console.log, fetchFn: globalThis.fetch }, options);
+  const { files, landingKo, landingEn } = loadPublic();
   const store = createStore({ dataDir: path.resolve(opt.dataDir), databaseUrl: opt.databaseUrl });
   const limitWaitlist = rateLimiter(WAITLIST_PER_MINUTE), limitTrack = rateLimiter(TRACK_PER_MINUTE);
-  const digest = v => crypto.createHash('sha256').update(v).digest();
+  const limitRoomCreate = rateLimiter(ROOM_CREATE_PER_MINUTE), limitRoomMutate = rateLimiter(ROOM_MUTATE_PER_MINUTE);
+  const limitFigma = rateLimiter(FIGMA_PER_MINUTE);
+  const digest = v => crypto.createHash('sha256').update(String(v)).digest();
+  const shaHex = v => crypto.createHash('sha256').update(String(v)).digest('hex');
+
+  // 실시간 SSE 스트림 관리 (roomId -> Set<res>)
+  const roomStreams = new Map();
+  const viewerCount = id => (roomStreams.get(id) ? roomStreams.get(id).size : 0);
+  function broadcastRoom(id, eventName, payload) {
+    const set = roomStreams.get(id);
+    if (!set || !set.size) return;
+    const msg = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const res of set) {
+      try { if (!res.destroyed && !res.writableEnded) res.write(msg); } catch (e) { set.delete(res); }
+    }
+  }
+  function checkEditKey(room, key) {
+    if (!key || typeof key !== 'string') return false;
+    const a = Buffer.from(shaHex(key), 'utf8');
+    const b = Buffer.from(room.editKeyHash, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
 
   // Render에서는 모든 요청이 프록시를 거친다. 그 밖의 환경에서는 위조할 수 있는 전달 헤더를 믿지 않는다
   const clientIp = req => {
@@ -126,9 +234,247 @@ function createServer(options) {
   }
   const json = (req, res, status, value, headers) => send(req, res, status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }, JSON.stringify(value));
 
+  async function handleRoomsApi(req, res, url) {
+    // POST /api/rooms — 새 실시간 클라우드 검수룸 생성
+    if (req.method === 'POST' && url.pathname === '/api/rooms') {
+      limitRoomCreate(clientIp(req));
+      const body = await readJson(req, ROOM_CREATE_BODY_LIMIT);
+      if (!Core.validateState(body.state)) throw new HttpError(400, 'INVALID_STATE');
+      const state = Core.clone(body.state);
+      if (state.pins.length > 100) throw new HttpError(400, 'TOO_MANY_PINS');
+      const roomId = crypto.randomBytes(9).toString('base64url');
+      const editKey = crypto.randomBytes(16).toString('base64url');
+      const assets = {};
+      const imgs = (body.images && typeof body.images === 'object') ? body.images : {};
+      for (const vid of Core.versionKeys(state)) {
+        const ver = state.versions[vid];
+        if (ver.source === 'upload' && imgs[vid]) {
+          assets[vid] = parseDataUrl(imgs[vid]);
+          ver.source = 'remote';
+          ver.src = `/api/rooms/${roomId}/assets/${vid}?r=1`;
+        } else if (ver.source === 'upload') {
+          ver.fileName = '';
+          ver.src = null;
+        }
+      }
+      const created = await store.createRoom({ id: roomId, editKeyHash: shaHex(editKey), state, assets });
+      opt.log(`ROOM_NEW id=${roomId} versions=${Core.versionKeys(state).length} assets=${Object.keys(assets).length}`);
+      return json(req, res, 201, { ok: true, roomId, editKey, revision: created.revision, state: created.state });
+    }
+
+    // /api/rooms/:id/...
+    const m = /^\/api\/rooms\/([A-Za-z0-9_-]{8,24})(?:\/(events|mutate|assets\/(v[1-6])))?$/.exec(url.pathname);
+    if (!m) throw new HttpError(404, 'NOT_FOUND');
+    const [, roomId, sub, assetVid] = m;
+    if (!ROOM_ID_RE.test(roomId)) throw new HttpError(404, 'NOT_FOUND');
+
+    // GET /api/rooms/:id/assets/:v
+    if (req.method === 'GET' && assetVid) {
+      const asset = await store.getRoomAsset(roomId, assetVid);
+      if (!asset) throw new HttpError(404, 'NOT_FOUND');
+      const etag = '"' + crypto.createHash('sha256').update(asset.body).digest('hex').slice(0, 20) + '"';
+      if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ...SECURITY_HEADERS, ETag: etag }); res.end(); return; }
+      return send(req, res, 200, { 'Content-Type': asset.mime, 'Cache-Control': 'public, max-age=3600', ETag: etag }, asset.body);
+    }
+
+    // GET /api/rooms/:id/events (SSE 실시간 스트림)
+    if (req.method === 'GET' && sub === 'events') {
+      const room = await store.getRoom(roomId);
+      if (!room) throw new HttpError(404, 'NOT_FOUND');
+      req.setTimeout(0); res.setTimeout(0);
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+      if (!roomStreams.has(roomId)) roomStreams.set(roomId, new Set());
+      const set = roomStreams.get(roomId);
+      set.add(res);
+      res.write(`event: hello\ndata: ${JSON.stringify({ revision: room.revision, viewers: set.size })}\n\n`);
+      broadcastRoom(roomId, 'presence', { viewers: set.size });
+      const hb = setInterval(() => {
+        try { if (!res.destroyed && !res.writableEnded) res.write(': ping\n\n'); } catch (e) { clearInterval(hb); }
+      }, 25000);
+      hb.unref();
+      req.on('close', () => {
+        clearInterval(hb);
+        set.delete(res);
+        if (!set.size) roomStreams.delete(roomId);
+        else broadcastRoom(roomId, 'presence', { viewers: set.size });
+      });
+      return;
+    }
+
+    // GET /api/rooms/:id
+    if (req.method === 'GET' && !sub) {
+      const room = await store.getRoom(roomId);
+      if (!room) throw new HttpError(404, 'NOT_FOUND');
+      const key = url.searchParams.get('k') || req.headers['x-edit-key'] || '';
+      return json(req, res, 200, {
+        ok: true, roomId: room.id, revision: room.revision,
+        canEdit: checkEditKey(room, key), viewers: Math.max(1, viewerCount(roomId)),
+        state: room.state
+      });
+    }
+
+    // POST /api/rooms/:id/assets/:v (에디터 전용: 시안 이미지 업로드/화면 캡처/피그마 반영)
+    if (req.method === 'POST' && assetVid) {
+      limitRoomMutate(clientIp(req));
+      const room = await store.getRoom(roomId);
+      if (!room) throw new HttpError(404, 'NOT_FOUND');
+      const body = await readJson(req, ASSET_BODY_LIMIT);
+      if (!checkEditKey(room, body.editKey || req.headers['x-edit-key'])) throw new HttpError(403, 'FORBIDDEN');
+      if (Core.isLocked(room.state)) throw new HttpError(409, 'LOCKED');
+      if (!room.state.versions[assetVid]) throw new HttpError(400, 'UNKNOWN_VERSION');
+      const parsed = parseDataUrl(body.dataUrl);
+      await store.putRoomAsset(roomId, assetVid, parsed.mime, parsed.b64);
+      const nextRev = room.revision + 1;
+      const w = Number(body.width) > 0 && Number(body.width) <= 20000 ? Math.round(Number(body.width)) : 864;
+      const h = Number(body.height) > 0 && Number(body.height) <= 40000 ? Math.round(Number(body.height)) : 1152;
+      const fileName = text(body.fileName).slice(0, 120) || (assetVid + '.png');
+      const now = new Date();
+      room.state.versions[assetVid] = Object.assign({}, room.state.versions[assetVid], {
+        source: 'remote', fileName, width: w, height: h,
+        src: `/api/rooms/${roomId}/assets/${assetVid}?r=${nextRev}`,
+        uploadedAtKst: Core.kst(now, false), uploadedAtIso: now.toISOString()
+      });
+      if (body.clearPins === true) Core.clearPins(room.state);
+      if (body.projectName && text(body.projectName)) {
+        room.state.project.name = text(body.projectName).slice(0, 80);
+        room.state.project.isSynthetic = false;
+      }
+      const updated = await store.updateRoomState(roomId, room.state);
+      broadcastRoom(roomId, 'update', { revision: updated.revision, state: updated.state, viewers: viewerCount(roomId) });
+      return json(req, res, 200, { ok: true, revision: updated.revision, state: updated.state });
+    }
+
+    // POST /api/rooms/:id/mutate (핀·답글·승인·잠금해제·프로젝트 메타 원자적 변경 + 실시간 브로드캐스트)
+    if (req.method === 'POST' && sub === 'mutate') {
+      limitRoomMutate(clientIp(req));
+      const room = await store.getRoom(roomId);
+      if (!room) throw new HttpError(404, 'NOT_FOUND');
+      const body = await readJson(req, MUTATE_BODY_LIMIT);
+      const canEdit = checkEditKey(room, body.editKey || req.headers['x-edit-key']);
+      const clientSid = text(body.clientSid).slice(0, 40);
+      const act = text(body.action);
+      const p = (body.payload && typeof body.payload === 'object') ? body.payload : {};
+      const st = room.state;
+
+      const requireOwnOrEditor = pinId => {
+        const pin = Core.findPin(st, pinId);
+        if (!pin) throw new HttpError(404, 'PIN_NOT_FOUND');
+        if (!canEdit && (!clientSid || pin.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
+        return pin;
+      };
+
+      try {
+        if (act === 'addPin') {
+          if (st.pins.length >= 100) throw new HttpError(400, 'TOO_MANY_PINS');
+          const resPin = Core.addPin(st, { ...p, role: canEdit ? p.role : 'client' }, new Date());
+          if (resPin.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resPin.errors });
+          if (!canEdit && clientSid) resPin.pin.clientSid = clientSid;
+        } else if (act === 'addReply') {
+          const resRep = Core.addReply(st, p.pinId, { ...p, role: canEdit ? p.role : 'client' }, new Date());
+          if (resRep.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resRep.errors });
+        } else if (act === 'updatePin') {
+          requireOwnOrEditor(p.pinId);
+          const resUp = Core.updatePin(st, p.pinId, p, new Date());
+          if (resUp.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resUp.errors });
+        } else if (act === 'setStatus') {
+          requireOwnOrEditor(p.pinId);
+          Core.setStatus(st, p.pinId, p.status);
+        } else if (act === 'movePin') {
+          requireOwnOrEditor(p.pinId);
+          Core.movePin(st, p.pinId, p.x, p.y);
+        } else if (act === 'deletePin') {
+          requireOwnOrEditor(p.pinId);
+          Core.deletePin(st, p.pinId);
+        } else if (act === 'restorePin') {
+          if (!canEdit && (!clientSid || !p.pin || p.pin.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
+          if (p.pin) Core.restorePin(st, p.pin, p.index);
+        } else if (act === 'approve') {
+          const resAp = Core.approve(st, p, new Date());
+          if (resAp.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resAp.errors });
+        } else if (act === 'unlock') {
+          if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
+          Core.unlock(st, p.reason, new Date());
+        } else if (act === 'updateProject') {
+          if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
+          const resPj = Core.updateProjectMeta(st, p, new Date(), []);
+          if (resPj.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resPj.errors });
+        } else if (act === 'addVersion') {
+          if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
+          const resV = Core.addVersion(st, p.label, new Date());
+          if (resV.error) throw new HttpError(400, 'VERSION_LIMIT', { message: resV.error });
+        } else if (act === 'removeVersion') {
+          if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
+          if (Core.removeVersion(st, p.versionId)) await store.deleteRoomAsset(roomId, p.versionId);
+        } else if (act === 'clearPins') {
+          if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
+          Core.clearPins(st);
+        } else {
+          throw new HttpError(400, 'UNKNOWN_ACTION');
+        }
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        if (err.message === 'locked') throw new HttpError(409, 'LOCKED');
+        throw new HttpError(400, 'MUTATION_FAILED');
+      }
+
+      const updated = await store.updateRoomState(roomId, st);
+      broadcastRoom(roomId, 'update', { revision: updated.revision, state: updated.state, viewers: viewerCount(roomId) });
+      return json(req, res, 200, { ok: true, revision: updated.revision, state: updated.state });
+    }
+
+    throw new HttpError(404, 'NOT_FOUND');
+  }
+
+  async function handleFigmaImport(req, res) {
+    limitFigma(clientIp(req));
+    const body = await readJson(req, BODY_LIMIT);
+    const parsed = parseFigmaUrl(body.url);
+    if (!parsed) throw new HttpError(400, 'INVALID_FIGMA_URL');
+    const token = text(body.token);
+    if (!token || token.length > 200) throw new HttpError(400, 'FIGMA_TOKEN_REQUIRED');
+    const scale = body.scale === 1 ? 1 : 2;
+    const apiUrl = `https://api.figma.com/v1/images/${parsed.fileKey}?ids=${encodeURIComponent(parsed.nodeId)}&format=png&scale=${scale}`;
+    let apiRes;
+    try {
+      apiRes = await opt.fetchFn(apiUrl, { headers: { 'X-Figma-Token': token }, signal: AbortSignal.timeout(12000) });
+    } catch (e) {
+      throw new HttpError(502, 'FIGMA_UNREACHABLE');
+    }
+    if (apiRes.status === 403 || apiRes.status === 401) throw new HttpError(401, 'FIGMA_AUTH_FAILED');
+    if (!apiRes.ok) throw new HttpError(502, 'FIGMA_API_ERROR');
+    const data = await apiRes.json();
+    const imgUrl = data && data.images && data.images[parsed.nodeId];
+    if (!imgUrl) throw new HttpError(404, 'FIGMA_NODE_NOT_FOUND');
+    let parsedImg;
+    try { parsedImg = new URL(imgUrl); } catch (e) { throw new HttpError(502, 'FIGMA_BAD_IMAGE_URL'); }
+    if (parsedImg.protocol !== 'https:' || !/\.amazonaws\.com$/i.test(parsedImg.hostname)) throw new HttpError(502, 'FIGMA_UNTRUSTED_HOST');
+    let imgRes;
+    try {
+      imgRes = await opt.fetchFn(imgUrl, { signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+      throw new HttpError(502, 'FIGMA_IMAGE_FETCH_FAILED');
+    }
+    if (!imgRes.ok) throw new HttpError(502, 'FIGMA_IMAGE_FETCH_FAILED');
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (!buf.length || buf.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'IMAGE_TOO_LARGE');
+    return json(req, res, 200, {
+      ok: true,
+      fileName: 'figma-' + parsed.nodeId.replace(/:/g, '-') + '.png',
+      dataUrl: 'data:image/png;base64,' + buf.toString('base64')
+    });
+  }
+
   async function handleApi(req, res, url) {
     const route = req.method + ' ' + url.pathname;
     if (route === 'GET /api/health' || route === 'HEAD /api/health') return json(req, res, 200, { ok: true, status: 'healthy' });
+    if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return handleRoomsApi(req, res, url);
+    if (route === 'POST /api/figma/import') return handleFigmaImport(req, res);
     if (route === 'POST /api/waitlist') {
       limitWaitlist(clientIp(req));
       const application = readApplication(await readJson(req));
@@ -160,10 +506,20 @@ function createServer(options) {
   }
 
   function handleStatic(req, res, url) {
-    const file = files.get(url.pathname);
+    let file;
+    if (url.pathname === '/') {
+      const qLang = (url.searchParams.get('lang') || '').toLowerCase();
+      const accept = String(req.headers['accept-language'] || '').toLowerCase();
+      const useEn = qLang === 'en' || (!qLang && accept && !/^ko\b/.test(accept));
+      file = useEn ? landingEn : landingKo;
+    } else if (/^\/r\/[A-Za-z0-9_-]{8,24}\/?$/.test(url.pathname)) {
+      file = files.get('/demo');
+    } else {
+      file = files.get(url.pathname);
+    }
     if (!file) throw new HttpError(404, 'NOT_FOUND');
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'METHOD_NOT_ALLOWED');
-    const headers = { 'Content-Type': file.type, 'Cache-Control': 'no-cache', ETag: file.etag, Vary: 'Accept-Encoding' };
+    const headers = { 'Content-Type': file.type, 'Cache-Control': 'no-cache', ETag: file.etag, Vary: url.pathname === '/' ? 'Accept-Encoding, Accept-Language' : 'Accept-Encoding' };
     if (req.headers['if-none-match'] === file.etag) { res.writeHead(304, { ...SECURITY_HEADERS, ETag: file.etag }); res.end(); return; }
     const gzip = file.gzip && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     if (gzip) headers['Content-Encoding'] = 'gzip';
@@ -183,7 +539,7 @@ function createServer(options) {
       json(req, res, known ? e.status : 500, { ok: false, error: known ? e.code : 'SERVER_ERROR', ...extra }, retryAfter ? { 'Retry-After': String(retryAfter) } : {});
     }
   });
-  server.requestTimeout = 15000;
+  server.requestTimeout = 30000;
 
   return {
     store,
@@ -194,7 +550,12 @@ function createServer(options) {
         server.listen(opt.port, opt.host, () => resolve({ port: server.address().port }));
       });
     },
-    stop: () => new Promise(resolve => { server.close(async () => { await store.close(); resolve(); }); server.closeAllConnections(); })
+    stop: () => new Promise(resolve => {
+      for (const set of roomStreams.values()) for (const res of set) { try { res.end(); } catch (e) {} }
+      roomStreams.clear();
+      server.close(async () => { await store.close(); resolve(); });
+      server.closeAllConnections();
+    })
   };
 }
 
@@ -207,4 +568,4 @@ if (require.main === module) {
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => app.stop().then(() => process.exit(0)));
 }
 
-module.exports = { createServer };
+module.exports = { createServer, renderLandingEn, parseFigmaUrl };

@@ -2,6 +2,8 @@
 .demo-bar { height: 36px; display: flex; align-items: center; gap: 16px; padding: 0 18px; background: var(--ink); color: #fff; font-size: 13px; line-height: 20px; white-space: nowrap; }
 .demo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .demo-bar a { margin-left: auto; color: #fff; font-weight: 700; text-underline-offset: 3px; }
+.live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: rgba(16, 185, 129, .18); color: #A7F3D0; font-size: 12px; font-weight: 700; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #34D399; }
 .demo-lang { display: inline-flex; gap: 2px; }
 .demo-lang button { height: 26px; min-width: 30px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: #D4D4D8; font-size: 12px; font-weight: 700; }
 .demo-lang button[aria-pressed="true"] { background: #fff; color: var(--ink); }
