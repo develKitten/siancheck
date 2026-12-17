@@ -15,6 +15,8 @@
       submit: '무료 체험 신청하기', sending: '접수 중…',
       newTitle: '사전신청이 접수되었습니다', newText: '주간 단위로 순차 온보딩 안내 메일을 발송합니다. 결제는 진행되지 않았습니다.',
       dupTitle: '이미 신청된 이메일입니다', dupText: '기존 신청이 그대로 유지되므로 다시 신청하지 않으셔도 됩니다. 체험 준비가 되는 대로 이메일로 안내드리겠습니다.',
+      delInvalid: '올바른 이메일 주소를 입력해 주세요.', delOk: '등록된 이메일이 있는 경우 즉시 삭제 처리되었습니다.',
+      delFail: '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', delNet: '네트워크 오류가 발생했습니다. 다시 시도해 주세요.',
       planLabel: { free: '스타터(무료) · 월 0원', solo: '솔로 · 월 14,000원', studio: '스튜디오 팀 · 월 29,000원', pro: '에이전시 프로 · 월 59,000원' }
     },
     en: {
@@ -27,6 +29,8 @@
       submit: 'Join the free trial', sending: 'Submitting…',
       newTitle: 'You’re on the list', newText: 'We invite studios in weekly batches. Watch your inbox — no payment has been made.',
       dupTitle: 'This email is already signed up', dupText: 'Your earlier sign-up is still in place, so there’s nothing more to do. We’ll email you in our next weekly onboarding batch.',
+      delInvalid: 'Enter a valid email address.', delOk: 'If that email was registered, it has been deleted immediately.',
+      delFail: 'Could not process the request. Please try again shortly.', delNet: 'Network error. Please try again.',
       planLabel: { free: 'Free · $0/mo', solo: 'Solo · $12/mo', studio: 'Studio Team · $24/mo', pro: 'Agency Pro · $49/mo' }
     }
   };
@@ -40,7 +44,7 @@
     en: el.getAttribute('data-en-' + name)
   })));
   const errors = {};                                  // { 항목: 오류 코드 }. 언어를 바꾸면 같은 오류를 다시 쓴다
-  let formError = null, done = null, sending = false, lastSubmitted = null;
+  let formError = null, done = null, sending = false, lastSubmitted = null, deleteMsgKey = null;
 
   function renderForm() {
     for (const name of ['company', 'email', 'plan', 'memo', 'consent']) {
@@ -85,6 +89,7 @@
     for (const i of attrs) i.el.setAttribute(i.name, i[lang]);
     for (const a of $$('[data-keep-lang]')) a.setAttribute('href', a.getAttribute('href').split('?')[0] + '?lang=' + lang);
     for (const b of $$('.lang [data-lang]')) b.setAttribute('aria-pressed', String(b.dataset.lang === lang));
+    if ($('#deleteMsg')) $('#deleteMsg').textContent = deleteMsgKey ? t(deleteMsgKey) : '';
     renderForm();
   }
   for (const b of $$('.lang [data-lang]')) b.addEventListener('click', () => { Launch.setLang(b.dataset.lang); renderLang(); });
@@ -141,26 +146,31 @@
     e.preventDefault();
     const email = $('#deleteEmail').value.trim();
     const msg = $('#deleteMsg');
-    const isEn = Launch.lang === 'en';
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      msg.textContent = isEn ? 'Enter a valid email address.' : '올바른 이메일 주소를 입력해 주세요.';
+      deleteMsgKey = 'delInvalid';
+      msg.textContent = t(deleteMsgKey);
       return;
     }
     try {
       const res = await fetch('/api/waitlist/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
-      msg.textContent = res.ok
-        ? (isEn ? 'If that email was registered, it has been deleted immediately.' : '등록된 이메일이 있는 경우 즉시 삭제 처리되었습니다.')
-        : (isEn ? 'Could not process the request. Please try again shortly.' : '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      deleteMsgKey = res.ok ? 'delOk' : 'delFail';
+      msg.textContent = t(deleteMsgKey);
       if (res.ok) {
         $('#deleteEmail').value = '';
+        $('#company').value = '';
+        $('#email').value = '';
+        $('#memo').value = '';
+        $('#consent').checked = false;
+        for (const k of Object.keys(errors)) delete errors[k];
         if (done && (!lastSubmitted || lastSubmitted.email.toLowerCase() === email.toLowerCase())) {
           done = null;
           lastSubmitted = null;
-          renderForm();
         }
+        renderForm();
       }
     } catch (err) {
-      msg.textContent = isEn ? 'Network error. Please try again.' : '네트워크 오류가 발생했습니다. 다시 시도해 주세요.';
+      deleteMsgKey = 'delNet';
+      msg.textContent = t(deleteMsgKey);
     }
   });
 

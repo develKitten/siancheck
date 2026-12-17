@@ -80,6 +80,13 @@
   const fmtXY = p => fmtPct(p.x) + '%, ' + fmtPct(p.y) + '%';
   const clone = o => JSON.parse(JSON.stringify(o));
   const isBlank = s => typeof s !== 'string' || s.trim() === '';
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const isValidEmail = s => {
+    const v = String(s || '').trim();
+    return v.length <= 254 && EMAIL_RE.test(v);
+  };
+  const SAMPLE_CLIENT_RE = /\((가상 클라이언트|sample client)\)/i;
+  const SAMPLE_AGENCY_RE = /\((가상 에이전시|sample agency)\)/i;
 
   function initialState(sample) {
     const s = clone(sample);
@@ -160,8 +167,8 @@
       if (state.project.id === 'PRJ-SYN-2026-01') {
         state.project.id = makeProjectId(at, existingIds);
       }
-      if (/\((가상\s*클라이언트|fictional client)\)/.test(state.project.client || '')) state.project.client = '';
-      if (/\((가상\s*에이전시|fictional agency)\)/.test(state.project.agency || '')) state.project.agency = '';
+      if (SAMPLE_CLIENT_RE.test(state.project.client || '')) state.project.client = '';
+      if (SAMPLE_AGENCY_RE.test(state.project.agency || '')) state.project.agency = '';
     }
     state.project.updatedAtKst = kst(at, false);
     state.project.updatedAtIso = at.toISOString();
@@ -183,8 +190,8 @@
       state.project.isSynthetic = false;
       state.project.syntheticNotice = '';
       if (state.project.id === 'PRJ-SYN-2026-01') state.project.id = makeProjectId(at, existingIds);
-      if (/\((가상\s*클라이언트|fictional client)\)/.test(state.project.client || '')) state.project.client = '';
-      if (/\((가상\s*에이전시|fictional agency)\)/.test(state.project.agency || '')) state.project.agency = '';
+      if (SAMPLE_CLIENT_RE.test(state.project.client || '')) state.project.client = '';
+      if (SAMPLE_AGENCY_RE.test(state.project.agency || '')) state.project.agency = '';
     }
     state.project.updatedAtKst = kst(at, false);
     state.project.updatedAtIso = at.toISOString();
@@ -305,9 +312,14 @@
   const groupRank = p => p.status === 'resolved' ? 2 : (p.priority === 'required' ? 0 : 1);
   const sortPins = pins => pins.slice().sort((a, b) => groupRank(a) - groupRank(b) || a.number - b.number);
   const byNumber = pins => pins.slice().sort((a, b) => a.number - b.number);
+  function pinTimestamp(p) {
+    if (!p) return 0;
+    const d = (p.createdAtIso ? new Date(p.createdAtIso) : null) || parseKstToDate(p.createdAtKst);
+    return (d && !Number.isNaN(d.getTime())) ? d.getTime() : 0;
+  }
   function sortPinsBy(pins, mode) {
     if (mode === 'number') return byNumber(pins);
-    if (mode === 'newest') return pins.slice().sort((a, b) => b.number - a.number);
+    if (mode === 'newest') return pins.slice().sort((a, b) => pinTimestamp(b) - pinTimestamp(a) || b.number - a.number);
     return sortPins(pins);
   }
   function filterPins(pins, filter, query) {
@@ -369,6 +381,27 @@
     };
     pin.replies.push(reply);
     return { reply };
+  }
+  function updateReply(state, pinId, replyId, body, now) {
+    if (isLocked(state)) throw new Error('locked');
+    const pin = findPin(state, pinId);
+    if (!pin) throw new Error('no pin');
+    const rep = (pin.replies || []).find(r => r.id === replyId);
+    if (!rep) throw new Error('no reply');
+    if (isBlank(body)) return { errors: { body: MSG.replyEmpty } };
+    const at = now || new Date();
+    rep.body = body.trim();
+    rep.editedAtKst = kst(at, false);
+    rep.editedAtIso = at.toISOString();
+    return { reply: rep };
+  }
+  function deleteReply(state, pinId, replyId) {
+    if (isLocked(state)) throw new Error('locked');
+    const pin = findPin(state, pinId);
+    if (!pin || !Array.isArray(pin.replies)) return false;
+    const idx = pin.replies.findIndex(r => r.id === replyId);
+    if (idx < 0) return false;
+    return { removed: pin.replies.splice(idx, 1)[0], index: idx };
   }
   function updatePin(state, pinId, input, now) {
     if (isLocked(state)) throw new Error('locked');
@@ -504,7 +537,7 @@
       lines.push('- 승인 상태: 최종 승인 완료 (' + vLbl(a.version) + ' · ' + a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') + ' · ' + a.approvedAtKst + ' · ID ' + a.id + (a.asset && a.asset.sha256 ? ' · SHA256 ' + a.asset.sha256.slice(0, 12) : '') + ')');
       if (a.note) lines.push('- 승인 메모: ' + String(a.note).replace(/\s+/g, ' ').trim());
     } else {
-      lines.push('- 승인 상태: 검수 진행 중 (전체 미해결 필수 수정 ' + openRequiredCount(state) + '건)');
+      lines.push('- 승인 상태: 검수 진행 중 (프로젝트 전체 미해결 필수 수정 ' + openRequiredCount(state) + '건)');
     }
     const ordered = sortPins(scope);
     if (!ordered.length) {
@@ -574,6 +607,22 @@
     });
     return { format: WORKSPACE_BACKUP_FORMAT, formatVersion: 1, exportedAtIso: at.toISOString(), exportedAtKst: kst(at, true), activeId: ws.activeId, projects };
   }
+  function checkApprovalConsistency(s) {
+    if (!s || !s.approval || s.approval.status !== 'approved') return true;
+    const a = s.approval;
+    const snap = Array.isArray(a.snapshot) ? a.snapshot : [];
+    const cur = byNumber(s.pins || []);
+    if (snap.length !== cur.length) return false;
+    for (let i = 0; i < cur.length; i++) {
+      if (snap[i].id !== cur[i].id || snap[i].body !== cur[i].body || snap[i].status !== cur[i].status || snap[i].priority !== cur[i].priority || snap[i].version !== cur[i].version) return false;
+    }
+    const hist = Array.isArray(s.approvalHistory) ? s.approvalHistory : [];
+    if (hist.length) {
+      const last = hist[hist.length - 1];
+      if (!last || last.type !== 'approved' || last.id !== a.id || last.version !== a.version || last.approverName !== a.approverName || (last.note || '') !== (a.note || '')) return false;
+    }
+    return true;
+  }
   function parseBackup(text) {
     let obj;
     try { obj = JSON.parse(text); } catch (e) { return { error: MSG.backupFormat }; }
@@ -582,7 +631,7 @@
       if (!Array.isArray(obj.projects) || !obj.projects.length || obj.projects.length > MAX_PROJECTS) return { error: MSG.backupBroken };
       const out = [];
       for (const item of obj.projects) {
-        if (!item || !validateState(item.state)) return { error: MSG.backupBroken };
+        if (!item || !validateState(item.state) || !checkApprovalConsistency(item.state)) return { error: MSG.backupBroken };
         const imgs = item.images || {};
         const cleanImgs = {};
         for (const k of versionKeys(item.state)) {
@@ -595,7 +644,7 @@
       }
       return { kind: 'workspace', activeId: obj.activeId || out[0].state.project.id, projects: out };
     }
-    if (!validateState(obj.state)) return { error: MSG.backupBroken };
+    if (!validateState(obj.state) || !checkApprovalConsistency(obj.state)) return { error: MSG.backupBroken };
     const images = obj.images || {};
     const cleanImgs = {};
     for (const k of versionKeys(obj.state)) {
@@ -607,11 +656,11 @@
 
   return {
     SCHEMA, WORKSPACE_SCHEMA, BACKUP_FORMAT, WORKSPACE_BACKUP_FORMAT, MAX_UPLOAD_BYTES, MAX_PROJECTS, MAX_VERSIONS, LABEL, MSG, CSV_HEADER,
-    kst, utc, formatTime, clampPct, fmtPct, fmtXY, clone, isBlank, isVersionId, versionKeys, addVersion, removeVersion, initialState, makeProjectId, createBlankProject,
+    kst, utc, formatTime, clampPct, fmtPct, fmtXY, clone, isBlank, isValidEmail, isVersionId, versionKeys, addVersion, removeVersion, initialState, makeProjectId, createBlankProject,
     promoteSyntheticProject, updateProjectMeta, clearPins, initialWorkspace, migrateWorkspace,
     addProjectToWorkspace, removeProjectFromWorkspace,
     pinsInScope, openPinsInVersion, openPinsBeforeVersion, counts, sortPins, byNumber, sortPinsBy, filterPins,
-    findPin, openRequiredCount, isLocked, validatePinInput, addPin, updatePin, addReply, setStatus, deletePin, restorePin, movePin,
-    approve, unlock, csvCell, toCSV, formatShareSummary, validateUploadMeta, validateState, makeBackup, makeWorkspaceBackup, parseBackup
+    findPin, openRequiredCount, isLocked, validatePinInput, addPin, updatePin, addReply, updateReply, deleteReply, setStatus, deletePin, restorePin, movePin,
+    approve, unlock, csvCell, toCSV, formatShareSummary, validateUploadMeta, validateState, checkApprovalConsistency, makeBackup, makeWorkspaceBackup, parseBackup
   };
 });

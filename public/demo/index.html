@@ -441,7 +441,8 @@
         <div class="field-grid">
           <div class="field">
             <label class="label" for="apEmail">승인자 이메일 <span class="opt">(선택)</span></label>
-            <input id="apEmail" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com">
+            <input id="apEmail" type="email" autocomplete="email" maxlength="254" placeholder="name@company.com" aria-describedby="apEmailErr">
+            <p class="field-error" id="apEmailErr" role="alert"></p>
           </div>
           <div class="field">
             <label class="label" for="apOrg">소속/직함 <span class="opt">(선택)</span></label>
@@ -482,7 +483,7 @@
         <h3><span data-demo-en="Solo">솔로</span></h3>
         <p class="price num" data-demo-en="$12/mo">월 14,000원</p>
         <p class="price-sub num" data-demo-en="$9/mo billed annually">연간 월 9,900원 · VAT 별도</p>
-        <ul><li data-demo-en="1 user · No badge">1인 사용 · 배지 제거</li><li data-demo-en="5 active projects">활성 프로젝트 5건</li></ul>
+        <ul><li data-demo-en="1 user · No badge">1인 사용 · 배지 제거</li><li data-demo-en="5 active projects">활성 프로젝트 5건</li><li data-demo-en="Sign-off PDF (SHA-256) & CSV">승인서 PDF(SHA-256)·CSV</li></ul>
       </section>
       <section class="tier best">
         <h3><span data-demo-en="Studio Team">스튜디오 팀</span> <span class="best-tag" data-demo-en="Popular">추천</span></h3>
@@ -533,6 +534,17 @@
         <label class="radio radio-block"><input type="radio" name="importMode" value="replace"> <span>현재 열려 있는 프로젝트 덮어쓰기</span></label>
       </div>
     </fieldset>
+    <fieldset class="field" id="importWsModeGroup" hidden>
+      <legend class="label">전체 워크스페이스 복원 방식</legend>
+      <div class="radio-col">
+        <label class="radio radio-block"><input type="radio" name="importWsMode" value="merge" checked> <span>기존 프로젝트에 병합 추가 (기존 데이터 보호)</span></label>
+        <label class="radio radio-block"><input type="radio" name="importWsMode" value="overwrite"> <span>기존 워크스페이스 전체 덮어쓰기</span></label>
+      </div>
+    </fieldset>
+    <p class="warn" id="importWarn" role="alert" hidden></p>
+    <div class="field" id="importWsConfirmWrap" hidden>
+      <label class="ap-agree"><input id="importWsConfirm" type="checkbox"><span id="importWsConfirmLabel">기존 프로젝트와 승인 기록이 모두 삭제되고 백업으로 대체됨을 확인했습니다.</span></label>
+    </div>
     <label class="btn btn-outline btn-sm file-btn">백업 파일 선택<input type="file" class="sr-file" id="importInput" accept=".json,application/json" aria-describedby="importErr"></label>
     <p class="slot-file" id="importFile"></p>
     <p class="field-error" id="importErr" role="alert"></p>

@@ -117,12 +117,14 @@
     '유형 {v}': 'Type: {v}', '답글 {n}': 'Replies {n}', '답글 달기': 'Write a reply', '변경': 'Change', '답글 작성자': 'Reply author', '작성자 {name}': 'Replying as {name}', '작성자 변경': 'Change', '답글을 남기세요 (Ctrl+Enter 등록)': 'Write a reply (Ctrl+Enter to post)', '답글을 남기세요': 'Write a reply', '답글 등록': 'Reply',
     '핀 위치 조정': 'Adjust position', '위치 조정 중': 'Adjusting', 'Enter 저장': 'Enter to save', '클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소': 'Click canvas or use arrows (Shift 5%) · Esc to cancel',
     '핀 {n}을 등록했습니다.': 'Pin {n} added.', '핀 {n}를 등록했습니다.': 'Pin {n} added.', '핀 {n} 위치를 옮겼습니다.': 'Pin {n} moved.', '핀 {n} 내용을 수정했습니다.': 'Pin {n} updated.', '핀 {n} 삭제를 완료했습니다.': 'Pin {n} deleted.', '핀 {n}을 복구했습니다.': 'Pin {n} restored.', '핀 {n}를 복구했습니다.': 'Pin {n} restored.',
-    '답글을 등록했습니다.': 'Reply posted.', '반영 완료로 표시했습니다.': 'Marked as resolved.', '핀을 다시 열었습니다.': 'Pin reopened.', '이 핀의 요청과 답글이 함께 삭제됩니다.': 'This deletes the request and all of its replies.',
+    '답글을 등록했습니다.': 'Reply posted.', '답글을 수정했습니다.': 'Reply updated.', '답글을 삭제했습니다.': 'Reply deleted.', '답글 수정': 'Edit reply', '답글 삭제': 'Delete reply', '이 답글을 삭제할까요?': 'Delete this reply?',
+    '반영 완료로 표시했습니다.': 'Marked as resolved.', '핀을 다시 열었습니다.': 'Pin reopened.', '이 핀의 요청과 답글이 함께 삭제됩니다.': 'This deletes the request and all of its replies.',
     '등록된 피드백이 없습니다.': 'No feedback yet.', '먼저 시안을 올리면 핀 피드백을 남길 수 있습니다.': 'Upload a design first to drop pins.',
     '시안을 탭해 첫 핀을 남기세요.': 'Tap the design to drop the first pin.', '시안을 클릭해 첫 핀을 남기세요.': 'Click the design to drop the first pin.', '"{q}"에 일치하는 피드백이 없습니다.': 'No feedback matches “{q}”.',
     '미해결 필수 수정이 없습니다.': 'No open required fixes.', '미해결 검토 제안이 없습니다.': 'No open suggestions.', '미해결 피드백이 없습니다.': 'No open feedback.', '반영 완료된 피드백이 없습니다.': 'No resolved feedback.', '전체 보기': 'Show all',
     '작성자 이름을 입력해 주세요.': 'Enter your name.', '요청 내용을 입력해 주세요.': 'Enter your request.', '답글 내용을 입력해 주세요.': 'Enter your reply.', '답글 작성자 이름을 입력해 주세요.': 'Enter the reply author’s name.', '승인자 이름을 입력해 주세요.': 'Enter the approver’s name.', '프로젝트 이름을 입력해 주세요.': 'Enter a project name.',
     '최종 확정 동의 체크박스를 선택해 주세요.': 'Check the scope-freeze confirmation box before approving.',
+    '올바른 이메일 형식을 입력해 주세요.': 'Enter a valid email address.',
     '활성 프로젝트는 최대 15건까지 만들 수 있습니다.': 'You can have up to 15 active projects.', '시안 버전은 프로젝트당 최대 6개(V6)까지 추가할 수 있습니다.': 'Each project can have up to 6 versions (V6).',
     'PNG, JPG, WebP 이미지 파일을 선택해 주세요.': 'Choose a PNG, JPG or WebP image.', '파일이 15MB를 넘습니다. 용량을 줄인 뒤 다시 올려 주세요.': 'This file is over 15 MB. Reduce its size and try again.',
     '시안체크에서 내보낸 JSON 백업을 선택해 주세요.': 'Choose a JSON backup exported from SIANCHECK.', '백업 내용을 읽을 수 없습니다. 현재 작업을 유지했습니다.': 'This backup can’t be read. Your current work is unchanged.',
@@ -157,6 +159,8 @@
     '미해결 필수 수정 {n}건이 남아 있습니다. 확인 후 승인해 주세요.': '{n} required fixes are still open. Please review before approving.',
     '선택한 버전을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.': 'I confirm the selected version as final; new requests or scope changes afterward require a separate schedule and fee.',
     '선택한 버전({v})을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.': 'I confirm {v} as the final approved design; new requests or scope changes afterward require a separate schedule and fee.',
+    '미해결 필수 수정 1건을 인지한 상태로 선택한 버전({v})을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge 1 open required fix and confirm {v} as final; post-approval changes require a separate scope agreement.',
+    '미해결 필수 수정 {n}건을 인지한 상태로 선택한 버전({v})을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge {n} open required fixes and confirm {v} as final; post-approval changes require a separate scope agreement.',
     '미해결 필수 수정 1건을 인지한 상태로 현 버전을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge 1 open required fix and confirm this version as final; post-approval changes require a separate scope agreement.',
     '미해결 필수 수정 {n}건을 인지한 상태로 현 버전을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge {n} open required fixes and confirm this version as final; post-approval changes require a separate scope agreement.',
     '승인할 시안 이미지를 먼저 올려 주세요.': 'Upload a design image before approving.', '승인할 시안 이미지를 먼저 열어 주세요.': 'Upload a design image before approving.',
@@ -180,19 +184,36 @@
     '수정 내역 CSV를 내려받았습니다.': 'Revision log downloaded as CSV.', '수정 내역 0건을 내려받았습니다.': 'Downloaded an empty revision log.', 'CSV를 만들지 못했습니다. 다시 시도해 주세요.': 'Couldn’t create the CSV. Please try again.',
     '현재 프로젝트 JSON 백업을 내보냈습니다.': 'Project backup exported.', '전체 워크스페이스({n}건) 백업을 내보냈습니다.': 'Backup of all projects exported ({n}).', '전체 워크스페이스({n}건)를 복원했습니다.': 'All projects restored ({n}).', '전체 워크스페이스 ({n}건)': 'All projects ({n})',
     'JSON 백업 불러오기': 'Import JSON backup', '시안체크 JSON 백업을 새 프로젝트로 추가하거나 현재 작업에 덮어씁니다.': 'Add a SIANCHECK JSON backup as a new project or replace the current one.', '불러오기 방식': 'Import as', '새 프로젝트로 추가 (현재 프로젝트 보호)': 'New project (keeps the current one)', '현재 열려 있는 프로젝트 덮어쓰기': 'Replace the open project', '백업 파일 선택': 'Choose backup file', '불러오기': 'Import',
+    '전체 워크스페이스 복원 방식': 'Workspace import mode', '기존 프로젝트에 병합 추가 (기존 데이터 보호)': 'Merge with existing projects (keeps current work)', '기존 워크스페이스 전체 덮어쓰기': 'Overwrite entire workspace',
+    '기존 프로젝트와 승인 기록이 모두 삭제되고 백업으로 대체됨을 확인했습니다.': 'I confirm all existing projects and approvals will be permanently replaced by this backup.',
+    '주의: 기존 프로젝트 {n}건이 모두 삭제되고 백업으로 대체됩니다.': 'Warning: all {n} existing project(s) will be deleted and replaced by this backup.',
+    '주의: 기존 프로젝트 {n}건(승인 완료 {a}건 포함)이 모두 삭제되고 백업으로 대체됩니다.': 'Warning: all {n} existing project(s) (including {a} approved) will be deleted and replaced by this backup.',
+    '워크스페이스 백업 {n}건을 병합 추가했습니다.': 'Merged {n} project(s) from workspace backup.',
+    '백업에 포함된 이미지 데이터가 손상되어 불러올 수 없습니다.': 'This backup contains corrupted image data and cannot be imported.',
+    '백업의 승인 무결성 검증에 실패해 불러올 수 없습니다.': 'This backup failed approval integrity validation and cannot be imported.',
+    '승인된 시안 이미지가 누락되어 백업을 불러올 수 없습니다.': 'The approved design image is missing from this backup.',
+    '백업의 승인 파일 해시(SHA-256)가 일치하지 않아 불러올 수 없습니다.': 'The approved file SHA-256 hash does not match; import blocked.',
     '승인 잠금을 해제한 뒤 현재 프로젝트에 덮어쓸 수 있습니다.': 'Unlock the approval before replacing this project.', 'JSON 백업을 새 프로젝트로 추가했습니다.': 'Backup added as a new project.', 'JSON 백업을 불러왔습니다.': 'Backup imported.',
     '예시 데이터로 초기화': 'Reset demo data', '현재 프로젝트의 시안과 수정 내역이 예시 데이터로 바뀝니다. 필요한 경우 먼저 JSON으로 백업해 주세요.': 'This replaces the current design and revision log with sample data. Export a JSON backup first if you need it.', '예시 데이터로 초기화했습니다.': 'Reset to sample data.'
   };
   const HANGUL = /[가-힣]/;
   const literalLength = k => k.replace(/\{\w+\}/g, '').length;
-  const TEMPLATES = Object.keys(EN).filter(k => /\{\w+\}/.test(k)).sort((a, b) => literalLength(b) - literalLength(a)).map(k => ({
-    re: new RegExp('^' + k.split(/\{\w+\}/).map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([\\s\\S]+?)') + '$'), en: EN[k]
-  }));
+  const TEMPLATES = Object.keys(EN).filter(k => /\{\w+\}/.test(k)).sort((a, b) => literalLength(b) - literalLength(a)).map(k => {
+    const keys = [];
+    const re = new RegExp('^' + k.replace(/\{\w+\}|[.*+?^${}()|[\]\\]/g, tok => {
+      if (tok[0] === '{') { keys.push(tok.slice(1, -1)); return '([\\s\\S]+?)'; }
+      return '\\' + tok;
+    }) + '$');
+    return { re, keys, en: EN[k] };
+  });
   function phrase(s) {
     if (Object.hasOwn(EN, s)) return EN[s];
     for (const t of TEMPLATES) {
       const m = t.re.exec(s);
-      if (m && !(HANGUL.test(m[1]) && / · /.test(m[1]))) return t.en.replace(/\{\w+\}/, () => m[1]);
+      if (m && !m.slice(1).some(v => HANGUL.test(v) && / · /.test(v))) {
+        const vals = Object.fromEntries(t.keys.map((k, i) => [k, m[i + 1]]));
+        return t.en.replace(/\{(\w+)\}/g, (_, k) => (k in vals ? vals[k] : '{' + k + '}'));
+      }
     }
     return null;
   }
@@ -271,7 +292,7 @@
         if (a.note) lines.push('- Approval note: ' + oneLine(a.note));
       } else {
         const reqN = C.openRequiredCount(state);
-        lines.push('- Status: In review (' + plural(reqN, 'required fix', 'required fixes') + ' open)');
+        lines.push('- Status: In review (' + plural(reqN, 'required fix', 'required fixes') + ' open)' + (C.isVersionId(view) && reqN !== c.openRequired ? ' · project total across all versions' : ''));
       }
       lines.push('', pins.length ? '[Requests]' : 'No requests yet.');
       for (const p of C.sortPins(pins)) {

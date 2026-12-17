@@ -140,9 +140,11 @@ html[lang="en"] .brand-ko { display: none; }
 .pin.pulse span { animation: pulse 1.1s ease-out 1; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(17,24,39,.55), 0 0 0 3px #fff; } 100% { box-shadow: 0 0 0 18px rgba(17,24,39,0), 0 0 0 3px #fff; } }
 .pin.hidden-by-split { display: none; }
+.pin.prev-ver { cursor: pointer; }
 .pin.prev-ver span { opacity: .9; box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(17,24,39,.45); }
 .pin.prev-ver::after { content: attr(data-ver-badge); position: absolute; top: 2px; right: 0; font-size: 9px; line-height: 12px; font-weight: 800; padding: 0 3px; border-radius: 3px; background: var(--ink); color: #fff; }
 .pin-tip { position: absolute; left: 50%; bottom: calc(100% - 2px); transform: translateX(-50%); background: rgba(15,23,42,.94); color: #fff; padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 500; line-height: 16px; white-space: nowrap; max-width: 250px; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: 0; transition: opacity .14s; box-shadow: 0 10px 24px rgba(15,23,42,.26); z-index: 12; }
+.pin.edge-t .pin-tip { bottom: auto; top: calc(100% - 2px); }
 .pin.edge-l .pin-tip { left: 4px; transform: none; }
 .pin.edge-r .pin-tip { left: auto; right: 4px; transform: none; }
 .pin:hover .pin-tip, .pin:focus-visible .pin-tip { opacity: 1; }
@@ -200,6 +202,9 @@ html[lang="en"] .brand-ko { display: none; }
 body.is-live-room #resetBtn,
 body.is-live-room #pricingBtn,
 body.is-live-room #sampleTag,
+body.is-live-room #tabProjectList,
+body.is-live-room #jsonImport,
+body.is-live-room #jsonExportAll,
 body.is-live-room .local-note { display: none !important; }
 body.client-mode #uploadBtn,
 body.client-mode #shareBtn,
@@ -257,6 +262,11 @@ body.is-live-room .toolbar .tb-sep:last-of-type { display: none; }
 .thread { margin: 10px 0 0 34px; }
 .thread:empty { margin: 0; }
 .reply { padding: 8px 0; border-top: 1px solid var(--line); }
+.reply-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.reply-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.reply-actions .lnk { height: 22px; padding: 0 5px; font-size: 11px; color: var(--sub); }
+.reply-actions .lnk:hover:not(:disabled) { color: var(--text); }
+.edit-reply-form { margin-top: 6px; display: grid; gap: 6px; }
 .reply .who { font-size: 11.5px; }
 .reply .time { font-size: 11px; color: var(--muted); margin-left: 6px; font-weight: 400; }
 .reply .body { font-size: 12.5px; margin-top: 2px; }

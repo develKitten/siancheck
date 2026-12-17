@@ -498,3 +498,62 @@ test('피그마 연동 프록시: URL/토큰/SSRF 검증 및 정상 프레임 �
   assert.equal(data.fileName, 'figma-1-2.png');
   assert.match(data.dataUrl, /^data:image\/png;base64,/);
 });
+
+test('코어 회귀 검증: 최신순 시각 정렬, EN 샘플 메타 정리, 이메일 검사, 승인 백업 변조 차단, 답글 수정·삭제', async t => {
+  const Core = require('../public/demo/core.js');
+  // 1) 이메일 형식 검사
+  assert.equal(Core.isValidEmail('name@company.com'), true);
+  assert.equal(Core.isValidEmail('bad-email'), false);
+  assert.equal(Core.isValidEmail(''), false);
+
+  // 2) 최신순 정렬: 핀 번호보다 실제 작성 시각 우선
+  const sorted = Core.sortPinsBy([
+    { id: 'P1', number: 1, priority: 'required', status: 'open', createdAtIso: '2026-12-17T10:00:00Z' },
+    { id: 'P2', number: 2, priority: 'required', status: 'open', createdAtIso: '2026-12-17T08:00:00Z' },
+    { id: 'P3', number: 3, priority: 'required', status: 'open', createdAtIso: '2026-12-17T09:00:00Z' }
+  ], 'newest');
+  assert.deepEqual(sorted.map(p => p.id), ['P1', 'P3', 'P2']);
+
+  // 3) EN 샘플 프로젝트 승격 시 (sample client)/(sample agency) 제거
+  const st = Core.createBlankProject({ name: 'Demo', client: 'Atelier Oro (sample client)', agency: 'Studio Monoline (sample agency)' }).state;
+  st.project.isSynthetic = true;
+  st.project.id = 'PRJ-SYN-2026-01';
+  Core.promoteSyntheticProject(st, new Date(), []);
+  assert.equal(st.project.client, '');
+  assert.equal(st.project.agency, '');
+  assert.equal(st.project.isSynthetic, false);
+
+  // 4) 승인 백업 변조 차단 (snapshot 불일치 / approvalHistory 메모 불일치)
+  const p = Core.addPin(st, { x: 10, y: 20, version: 'v2', author: 'Kim', role: 'client', priority: 'required', body: 'Original' }).pin;
+  Core.approve(st, { version: 'v2', name: 'Approver', note: 'Clean sign-off', sha256: 'abc123' }, new Date('2026-12-17T05:00:00Z'));
+  const cleanBackup = JSON.stringify(Core.makeBackup(st, {}));
+  assert.ok(!Core.parseBackup(cleanBackup).error);
+  const tamperedSnap = JSON.parse(cleanBackup);
+  tamperedSnap.state.pins[0].body = 'Tampered after sign-off';
+  assert.ok(Core.parseBackup(JSON.stringify(tamperedSnap)).error);
+  const tamperedNote = JSON.parse(cleanBackup);
+  tamperedNote.state.approval.note = 'Forged note';
+  assert.ok(Core.parseBackup(JSON.stringify(tamperedNote)).error);
+
+  // 5) 라이브 룸 답글 수정·삭제 및 게스트 권한 격리
+  const s = await boot(t);
+  Core.unlock(st, 'reopen');
+  const createRes = await s.post('/api/rooms', { state: st, images: {} });
+  assert.equal(createRes.status, 201);
+  const { roomId, editKey } = await createRes.json();
+  const r1 = await (await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'addReply', clientSid: 'guest-a', payload: { pinId: p.id, author: 'Guest A', role: 'client', body: 'First reply' }
+  })).json();
+  const repId = r1.state.pins[0].replies[0].id;
+  // 다른 게스트는 수정/삭제 불가 (403)
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, { action: 'updateReply', clientSid: 'guest-b', payload: { pinId: p.id, replyId: repId, body: 'Hijack' } })).status, 403);
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, { action: 'deleteReply', clientSid: 'guest-b', payload: { pinId: p.id, replyId: repId } })).status, 403);
+  // 작성자 본인 게스트는 수정 가능
+  const upd = await s.post(`/api/rooms/${roomId}/mutate`, { action: 'updateReply', clientSid: 'guest-a', payload: { pinId: p.id, replyId: repId, body: 'Edited reply' } });
+  assert.equal(upd.status, 200);
+  assert.equal((await upd.json()).state.pins[0].replies[0].body, 'Edited reply');
+  // 에디터는 삭제 가능
+  const del = await s.post(`/api/rooms/${roomId}/mutate`, { action: 'deleteReply', editKey, clientSid: 'editor-1', payload: { pinId: p.id, replyId: repId } });
+  assert.equal(del.status, 200);
+  assert.equal((await del.json()).state.pins[0].replies.length, 0);
+});

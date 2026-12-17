@@ -393,6 +393,22 @@ function createServer(options) {
         } else if (act === 'addReply') {
           const resRep = Core.addReply(st, p.pinId, { ...p, role: canEdit ? p.role : 'client' }, new Date());
           if (resRep.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resRep.errors });
+          if (clientSid) resRep.reply.clientSid = clientSid;
+        } else if (act === 'updateReply') {
+          const pin = Core.findPin(st, p.pinId);
+          if (!pin) throw new HttpError(404, 'PIN_NOT_FOUND');
+          const rep = (pin.replies || []).find(r => r.id === p.replyId);
+          if (!rep) throw new HttpError(404, 'REPLY_NOT_FOUND');
+          if (!canEdit && (!clientSid || rep.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
+          const resUR = Core.updateReply(st, p.pinId, p.replyId, p.body, new Date());
+          if (resUR.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resUR.errors });
+        } else if (act === 'deleteReply') {
+          const pin = Core.findPin(st, p.pinId);
+          if (!pin) throw new HttpError(404, 'PIN_NOT_FOUND');
+          const rep = (pin.replies || []).find(r => r.id === p.replyId);
+          if (!rep) throw new HttpError(404, 'REPLY_NOT_FOUND');
+          if (!canEdit && (!clientSid || rep.clientSid !== clientSid)) throw new HttpError(403, 'FORBIDDEN');
+          Core.deleteReply(st, p.pinId, p.replyId);
         } else if (act === 'updatePin') {
           requireOwnOrEditor(p.pinId);
           const resUp = Core.updatePin(st, p.pinId, p, new Date());
