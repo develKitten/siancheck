@@ -488,18 +488,63 @@
     return pin;
   }
 
+  function versionDisplayLabel(state, k) {
+    const code = LABEL.version[k] || String(k || '').toUpperCase();
+    const raw = (state && state.versions && state.versions[k] && state.versions[k].label || '').trim();
+    if (!raw) return code;
+    if (new RegExp('^' + code + '(?:\\b|\\s|·|-|_|:)', 'i').test(raw)) return raw;
+    return code + ' · ' + raw;
+  }
+  function approvalCanonicalPayload(state) {
+    const a = state && state.approval;
+    if (!a || a.status !== 'approved') return '';
+    return JSON.stringify({
+      id: a.id,
+      version: a.version,
+      project: a.project || {
+        id: state.project ? state.project.id : '',
+        name: state.project ? state.project.name : '',
+        client: state.project ? (state.project.client || '') : '',
+        agency: state.project ? (state.project.agency || '') : ''
+      },
+      approverName: a.approverName,
+      approverOrg: a.approverOrg || '',
+      approverEmail: a.approverEmail || '',
+      note: a.note || '',
+      approvedAtIso: a.approvedAtIso || '',
+      openRequiredAtApproval: a.openRequiredAtApproval || 0,
+      asset: a.asset || null,
+      snapshot: byNumber(a.snapshot || []).map(p => ({
+        id: p.id, number: p.number, version: p.version, priority: p.priority, status: p.status,
+        x: p.x, y: p.y, author: p.author, role: p.role, body: p.body,
+        replies: (p.replies || []).map(r => ({ author: r.author, role: r.role, body: r.body }))
+      }))
+    });
+  }
+
   function approve(state, input, now) {
     if (isLocked(state)) return { errors: { already: true } };
     const errors = {};
     if (isBlank(input.name)) errors.name = MSG.approverEmpty;
-    if (Object.keys(errors).length) return { errors };
-    const at = now || new Date();
     const version = (isVersionId(input.version) && state.versions[input.version]) ? input.version : 'v2';
     const v = state.versions[version];
+    if (!state.project.isSynthetic && v && v.source === 'sample') {
+      errors.version = '예시 시안은 실무 프로젝트의 승인 대상이 될 수 없습니다.';
+    }
+    if (Object.keys(errors).length) return { errors };
+    const at = now || new Date();
+    const projSnap = {
+      id: state.project.id,
+      name: state.project.name,
+      client: state.project.client || '',
+      agency: state.project.agency || ''
+    };
     const approval = {
       status: 'approved',
       id: 'APV-' + at.getTime().toString(36).toUpperCase(),
       version,
+      versionLabel: versionDisplayLabel(state, version),
+      project: projSnap,
       approverName: input.name.trim(),
       approverOrg: (input.org || '').trim(),
       approverEmail: (input.email || '').trim().slice(0, 254),
@@ -507,13 +552,14 @@
       approvedAtKst: kst(at, true),
       approvedAtIso: at.toISOString(),
       openRequiredAtApproval: openRequiredCount(state),
+      openRequiredInVersionAtApproval: openRequiredCountInVersion(state, version),
       asset: { source: v.source, fileName: v.fileName, width: v.width, height: v.height, sha256: (input.sha256 || '').trim() },
       snapshot: clone(byNumber(state.pins))
     };
     state.approval = approval;
     if (!Array.isArray(state.approvalHistory)) state.approvalHistory = [];
     state.approvalHistory.push({
-      type: 'approved', id: approval.id, version, approverName: approval.approverName,
+      type: 'approved', id: approval.id, version, project: clone(projSnap), approverName: approval.approverName,
       approverOrg: approval.approverOrg, approverEmail: approval.approverEmail,
       atKst: approval.approvedAtKst, atIso: approval.approvedAtIso, note: approval.note
     });
@@ -562,7 +608,7 @@
   }
 
   function formatShareSummary(state, view, includePrevOpen) {
-    const vLbl = k => (state.versions && state.versions[k] && state.versions[k].label) || LABEL.version[k] || String(k).toUpperCase();
+    const vLbl = k => versionDisplayLabel(state, k);
     const scope = pinsInScope(state.pins, view || 'v2', !!includePrevOpen, state);
     const c = counts(scope);
     const scopeTitle = isVersionId(view)
@@ -576,7 +622,8 @@
     lines.push('- 기준: ' + scopeTitle + ' | 전체 ' + c.total + '건 (필수 미해결 ' + c.openRequired + ' · 검토 제안 ' + c.openSuggestion + ' · 반영 완료 ' + c.resolved + ')');
     if (isLocked(state)) {
       const a = state.approval;
-      lines.push('- 승인 상태: 최종 승인 완료 (' + vLbl(a.version) + ' · ' + a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') + ' · ' + a.approvedAtKst + ' · ID ' + a.id + (a.asset && a.asset.sha256 ? ' · SHA256 ' + a.asset.sha256.slice(0, 12) : '') + ')');
+      const openAll = Number(a.openRequiredAtApproval) || 0;
+      lines.push('- 승인 상태: 최종 승인 완료 (' + vLbl(a.version) + ' · ' + a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : '') + ' · ' + a.approvedAtKst + ' · ID ' + a.id + (a.asset && a.asset.sha256 ? ' · SHA-256 ' + a.asset.sha256.slice(0, 16) : '') + (openAll ? ' · 승인 당시 프로젝트 전체 미해결 필수 ' + openAll + '건' : '') + ')');
       if (a.note) lines.push('- 승인 메모: ' + String(a.note).replace(/\s+/g, ' ').trim());
     } else {
       lines.push('- 승인 상태: 검수 진행 중 (프로젝트 전체 미해결 필수 수정 ' + openRequiredCount(state) + '건)');
@@ -702,6 +749,11 @@
   function checkApprovalConsistency(s) {
     if (!s || !s.approval || s.approval.status !== 'approved') return true;
     const a = s.approval;
+    if (a.project) {
+      if (a.project.name !== s.project.name ||
+          (a.project.client || '') !== (s.project.client || '') ||
+          (a.project.agency || '') !== (s.project.agency || '')) return false;
+    }
     const snap = Array.isArray(a.snapshot) ? a.snapshot : [];
     const cur = byNumber(s.pins || []);
     if (snap.length !== cur.length) return false;
@@ -712,6 +764,7 @@
     if (hist.length) {
       const last = hist[hist.length - 1];
       if (!last || last.type !== 'approved' || last.id !== a.id || last.version !== a.version || last.approverName !== a.approverName || (last.note || '') !== (a.note || '')) return false;
+      if (last.project && (last.project.name !== s.project.name || (last.project.client || '') !== (s.project.client || '') || (last.project.agency || '') !== (s.project.agency || ''))) return false;
     }
     return true;
   }
@@ -752,7 +805,7 @@
     promoteSyntheticProject, updateProjectMeta, clearPins, initialWorkspace, migrateWorkspace,
     addProjectToWorkspace, removeProjectFromWorkspace,
     pinsInScope, openPinsInVersion, openPinsBeforeVersion, counts, sortPins, byNumber, sortPinsBy, filterPins,
-    findPin, openRequiredCount, openRequiredCountInVersion, approvalPinSignature, isLocked, validatePinInput, addPin, updatePin, addReply, updateReply, deleteReply, setStatus, deletePin, restorePin, movePin,
+    findPin, openRequiredCount, openRequiredCountInVersion, approvalPinSignature, versionDisplayLabel, approvalCanonicalPayload, isLocked, validatePinInput, addPin, updatePin, addReply, updateReply, deleteReply, setStatus, deletePin, restorePin, movePin,
     approve, unlock, csvCell, toCSV, formatShareSummary, validateUploadMeta, validateImageBytes, validateState, checkApprovalConsistency, makeBackup, makeWorkspaceBackup, parseBackup
   };
 });

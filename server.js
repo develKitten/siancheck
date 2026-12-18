@@ -468,6 +468,7 @@ function createServer(options) {
           }
           const resAp = Core.approve(st, p, new Date());
           if (resAp.errors) throw new HttpError(400, 'INVALID_INPUT', { fields: resAp.errors });
+          st.approval.recordSha256 = shaHex(Core.approvalCanonicalPayload(st));
         } else if (act === 'unlock') {
           if (!canEdit) throw new HttpError(403, 'FORBIDDEN');
           Core.unlock(st, p.reason, new Date(), p.by);

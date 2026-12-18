@@ -658,3 +658,81 @@ test('P0/P1 통합 회귀: 손상 PNG·위장 GIF 차단, 동시 승인/편집 4
   assert.match(chunk, /"viewers":1/);
   ac1.abort(); ac2.abort();
 });
+
+test('2차 감사 P0/P1 회귀: 승인 당사자 변조 차단, 샘플 오승인 차단, 동일 버전명 식별, 승인 요약 전체 미해결, 3자 편집 충돌', async t => {
+  const Core = require('../public/demo/core.js');
+  const crypto = require('node:crypto');
+
+  // 1) 동일 사용자 지정 버전명('검토 대상')이어도 V1/V2 고유 번호 유지
+  const st = Core.createBlankProject({ name: 'Studio QA', client: '', agency: '' }).state;
+  st.versions.v1.label = '검토 대상';
+  st.versions.v2.label = '검토 대상';
+  assert.equal(Core.versionDisplayLabel(st, 'v1'), 'V1 · 검토 대상');
+  assert.equal(Core.versionDisplayLabel(st, 'v2'), 'V2 · 검토 대상');
+
+  // 2) 실무 프로젝트(isSynthetic=false)에서는 sample 버전 승인 거부
+  st.versions.v2.source = 'sample';
+  st.versions.v2.fileName = 'sample-v2.jpg';
+  const badSampleAp = Core.approve(st, { version: 'v2', name: 'Approver' }, new Date('2026-12-18T01:00:00Z'));
+  assert.ok(badSampleAp.errors && badSampleAp.errors.version);
+
+  // 3) 정상 업로드 버전 승인 → 프로젝트/고객/에이전시 변조 백업 차단 + V2 요약에 V1 미해결 1건 병기
+  st.versions.v1.source = 'upload'; st.versions.v1.fileName = 'v1.png';
+  st.versions.v2.source = 'upload'; st.versions.v2.fileName = 'v2.png';
+  Core.addPin(st, { x: 10, y: 10, version: 'v1', author: 'Kim', role: 'client', priority: 'required', body: 'V1 required fix' });
+  const okAp = Core.approve(st, { version: 'v2', name: 'Approver', sha256: '9748c3154864d4cf0000111122223333' }, new Date('2026-12-18T01:05:00Z'));
+  assert.ok(okAp.approval && okAp.approval.project.name === 'Studio QA');
+  const sumV2 = Core.formatShareSummary(st, 'v2', false);
+  assert.match(sumV2, /승인 당시 프로젝트 전체 미해결 필수 1건/);
+  assert.match(sumV2, /SHA-256 9748c3154864d4cf/);
+
+  const validPngB64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const backup = Core.makeBackup(st, { v1: validPngB64, v2: validPngB64 });
+  assert.ok(!Core.parseBackup(JSON.stringify(backup)).error);
+  const forged = Core.clone(backup);
+  forged.state.project.name = 'RENAMED DEMO';
+  forged.state.project.client = 'Changed Customer';
+  forged.state.project.agency = 'New agency';
+  assert.ok(Core.parseBackup(JSON.stringify(forged)).error);
+
+  // 4) 라이브 룸: 서버 승인 recordSha256 발급 + 3자 편집 충돌 차단
+  const s = await boot(t);
+  Core.unlock(st, 'reopen for live test', new Date(), 'Lead');
+  const createRes = await s.post('/api/rooms', { state: st, images: { v1: validPngB64, v2: validPngB64 } });
+  assert.equal(createRes.status, 201);
+  const { roomId, editKey, state: liveSt } = await createRes.json();
+  const pinId = liveSt.pins[0].id;
+  // PC가 1차 수정 (rev 0 -> 1)
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'pc',
+    payload: { pinId, body: '32px 유지', priority: 'required', baseBody: 'V1 required fix', basePriority: 'required', baseRev: 0 }
+  })).status, 200);
+  // 모바일이 옛 baseRev=0으로 1차 시도 → 409, 같은 옛 baseRev=0으로 재시도해도 계속 409!
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'mob',
+    payload: { pinId, body: '28px 변경', priority: 'required', baseBody: 'V1 required fix', basePriority: 'required', baseRev: 0 }
+  })).status, 409);
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'mob',
+    payload: { pinId, body: '28px 변경', priority: 'required', baseBody: 'V1 required fix', basePriority: 'required', baseRev: 0 }
+  })).status, 409);
+  // 그 사이 3차 수정(rev 1 -> 2)이 끼어들면 모바일이 rev=1 기준으로 덮어쓰기 눌러도 다시 409!
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'pc',
+    payload: { pinId, body: '36px 최종', priority: 'required', baseBody: '32px 유지', basePriority: 'required', baseRev: 1 }
+  })).status, 200);
+  assert.equal((await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'updatePin', editKey, clientSid: 'mob',
+    payload: { pinId, body: '28px 변경', priority: 'required', baseBody: '32px 유지', basePriority: 'required', baseRev: 1 }
+  })).status, 409);
+  // 최신 rev=2 확인 후 승인하면 recordSha256이 정확히 찍힘
+  const latest = await (await s.get(`/api/rooms/${roomId}`)).json();
+  const apRes = await s.post(`/api/rooms/${roomId}/mutate`, {
+    action: 'approve', clientSid: 'mob',
+    payload: { version: 'v2', name: 'Final Client', expectedRevision: latest.revision, expectedPinSig: Core.approvalPinSignature(latest.state, 'v2') }
+  });
+  assert.equal(apRes.status, 200);
+  const apState = (await apRes.json()).state;
+  const expectedHash = crypto.createHash('sha256').update(Core.approvalCanonicalPayload(apState)).digest('hex');
+  assert.equal(apState.approval.recordSha256, expectedHash);
+});

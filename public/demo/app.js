@@ -75,6 +75,14 @@
       return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
     } catch (e) { return ''; }
   }
+  async function computeTextSha256(str) {
+    try {
+      if (!str || !window.crypto || !crypto.subtle) return '';
+      const bytes = new TextEncoder().encode(String(str));
+      const hashBuf = await crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) { return ''; }
+  }
   function validateImageDataUrl(dataUrl, fileName) {
     try {
       const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || ''));
@@ -93,7 +101,10 @@
   }
   function saveViewContext() {
     try {
-      sessionStorage.setItem(viewCtxKey(), JSON.stringify({ view: ui.view, cmpA: ui.cmpA, cmpB: ui.cmpB, selected: ui.selected }));
+      sessionStorage.setItem(viewCtxKey(), JSON.stringify({
+        view: ui.view, cmpA: ui.cmpA, cmpB: ui.cmpB, selected: ui.selected,
+        filter: ui.filter, sort: ui.sort, search: ui.search, mTab: ui.mTab
+      }));
     } catch (e) {}
   }
   function loadViewContext() {
@@ -142,7 +153,7 @@
       showPins: true, showPrevOpen: false, clientMode: guest, split: 50, mTab: 'canvas',
       draft: null, editingPin: null, editDrafts: {}, editingReply: null, deletedDraft: null, approveSnap: null, uploadPinModeTouched: false, composer: { author: savedMe ? savedMe.author : '', role: guest ? 'client' : (savedMe ? savedMe.role : 'designer'), priority: 'required', body: '' }, composerErr: {},
       me: savedMe ? (guest ? { author: savedMe.author, role: 'client' } : savedMe) : null, replyDraft: {}, replyErr: {}, replyMe: {}, replyOpen: null, editComposerAuthor: false, adjusting: null, drag: null, suppressClick: false,
-      unreadPins: new Set(), busy: {}, saveState: 'saved', frameFocused: false, missingWarned: false
+      unreadPins: new Set(), expandedBodies: new Set(), busy: {}, saveState: 'saved', frameFocused: false, missingWarned: false
     };
   }
   const canEditPin = p => {
@@ -161,6 +172,7 @@
     document.body.classList.toggle('m-tab-feedback', ui.mTab === 'feedback');
     if ($('#mTabCanvas')) $('#mTabCanvas').setAttribute('aria-pressed', String(ui.mTab === 'canvas'));
     if ($('#mTabFeedback')) $('#mTabFeedback').setAttribute('aria-pressed', String(ui.mTab === 'feedback'));
+    if (booted) saveViewContext();
     if (ui.mTab === 'canvas' && isMobile()) requestAnimationFrame(() => renderCanvas());
   }
   async function compressDataUrlIfNeeded(dataUrl, maxBytes) {
@@ -181,16 +193,24 @@
       im.src = dataUrl;
     });
   }
+  let isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   function updateLiveBadge() {
     const badge = $('#liveBadge'), txt = $('#liveBadgeText'), barTxt = $('#demoBarText');
     if (!badge || !txt) return;
-    if (!room.id) { badge.hidden = true; badge.classList.remove('in-chrome'); return; }
+    if (!room.id) { badge.hidden = true; badge.classList.remove('in-chrome', 'is-offline'); return; }
     badge.hidden = false;
     badge.classList.add('in-chrome');
+    badge.classList.toggle('is-offline', isOffline);
     const n = Math.max(1, room.viewers);
-    txt.textContent = DEMO_LANG === 'en' ? ('Live · ' + n + (isMobile() ? '' : ' viewing')) : ('실시간 · ' + n + '명');
+    if (isOffline) {
+      txt.textContent = DEMO_LANG === 'en' ? 'Offline' : '오프라인 · 연결 끊김';
+    } else {
+      txt.textContent = DEMO_LANG === 'en' ? ('Live · ' + n + (isMobile() ? '' : ' viewing')) : ('실시간 · ' + n + '명');
+    }
     if (barTxt) barTxt.textContent = DEMO_LANG === 'en' ? 'Live cloud room' : '실시간 클라우드 룸';
   }
+  window.addEventListener('offline', () => { isOffline = true; updateLiveBadge(); renderSave(); });
+  window.addEventListener('online', () => { isOffline = false; updateLiveBadge(); renderSave(); if (room.id) fetchRoomSnapshot(false); });
   function jumpToPin(pinId) {
     const p = C.findPin(state, pinId);
     if (!p) return;
@@ -376,7 +396,7 @@
   const isPanActive = () => ui.tool === 'pan' || ui.spacePan;
   const isTypingTarget = el => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
   const allVersions = () => C.versionKeys(state);
-  const vLabel = v => (state && state.versions && state.versions[v] && state.versions[v].label) || (v === 'v1' ? 'V1 초안' : v === 'v2' ? 'V2 수정본' : String(v || '').toUpperCase() + ' 수정본');
+  const vLabel = v => C.versionDisplayLabel(state, v);
   const projectIds = () => (workspace && workspace.projects ? workspace.projects.map(p => p.project.id) : []);
   function cacheFor(pid) {
     if (!uploadCache[pid]) uploadCache[pid] = {};
@@ -582,7 +602,12 @@
     const el = $('#saveStatus');
     el.className = 'save' + (ui.saveState === 'saving' ? ' saving' : ui.saveState === 'failed' ? ' failed' : '');
     if (room.id) {
-      el.textContent = ui.saveState === 'saving' ? '동기화 중…' : ui.saveState === 'failed' ? '동기화에 실패했습니다. 다시 시도해 주세요.' : '클라우드 실시간 동기화됨';
+      if (isOffline) {
+        el.className = 'save failed';
+        el.textContent = '오프라인 · 연결 복구 후 다시 전송해 주세요.';
+      } else {
+        el.textContent = ui.saveState === 'saving' ? '동기화 중…' : ui.saveState === 'failed' ? '동기화에 실패했습니다. 다시 시도해 주세요.' : '클라우드 실시간 동기화됨';
+      }
       const ln = document.querySelector('.local-note');
       if (ln) ln.textContent = '클라우드 룸 · 링크 보유자 실시간 공유';
     } else {
@@ -1081,6 +1106,7 @@
     if (from === 'badge' && !ui.showPins) ui.showPins = true;
     if (ui.adjusting && ui.adjusting.id !== id) ui.adjusting = null;
     saveViewContext();
+    try { history.replaceState(null, '', location.pathname + location.search + '#pin=' + encodeURIComponent(id)); } catch (e) {}
     if (ui.view === 'slider') {
       const fr = document.querySelector('.frame[data-mode="slider"]');
       if (fr && fr._boxes[p.version]) {
@@ -1165,12 +1191,19 @@
     saveAuthor(ui.me);
     ui.composer = { author: pin.author, role: pin.role, priority: ui.composer.priority, body: '' };
     ui.draft = null; ui.composerErr = {}; ui.selected = pin.id; ui.replyOpen = null; ui.editComposerAuthor = false;
-    if (ui.filter === 'resolved') ui.filter = 'all';
+    let clearedFilter = false;
+    if (ui.filter === 'resolved' || !C.filterPins([pin], ui.filter, ui.search).length) {
+      clearedFilter = !!(ui.search && ui.search.trim()) || ui.filter !== 'all';
+      ui.filter = 'all';
+      ui.search = '';
+    }
+    saveViewContext();
+    try { history.replaceState(null, '', location.pathname + location.search + '#pin=' + encodeURIComponent(pin.id)); } catch (e) {}
     save(); render();
     const newCard = document.getElementById('card-' + pin.id);
     if (newCard) requestAnimationFrame(() => ensureCardVisible(newCard));
     focusKey('open-' + pin.id);
-    announce('핀 ' + pin.number + eulReul(pin.number) + ' 등록했습니다.');
+    announce('핀 ' + pin.number + eulReul(pin.number) + ' 등록했습니다.' + (clearedFilter ? ' (검색·필터를 해제해 새 핀을 표시했습니다)' : ''));
     ui.busy.pin = false;
   }
   function composerEl() {
@@ -1320,32 +1353,37 @@
     render();
     focusKey('edit-body-' + p.id);
   }
-  async function submitEditPin(e, p, force) {
+  async function submitEditPin(e, p, mode) {
     if (e) e.preventDefault();
     if (!canEditPin(p) || !ui.editingPin || ui.editingPin.id !== p.id) return;
+    const isOverwrite = mode === 'overwrite';
+    if (ui.editingPin.conflict && !isOverwrite) {
+      focusKey('edit-conflict-load-' + p.id);
+      return;
+    }
     if (C.isBlank(ui.editingPin.body)) {
       ui.editingPin.err = C.MSG.bodyEmpty; render(); focusKey('edit-body-' + p.id); return;
     }
     if (C.countGraphemes(ui.editingPin.body.trim()) > C.MAX_BODY_LEN) {
       ui.editingPin.err = C.MSG.bodyTooLong; render(); focusKey('edit-body-' + p.id); return;
     }
+    const c = ui.editingPin.conflict;
     const payload = {
       pinId: p.id, body: ui.editingPin.body, priority: ui.editingPin.priority,
-      baseBody: ui.editingPin.baseBody, basePriority: ui.editingPin.basePriority, baseRev: ui.editingPin.baseRev,
-      force: !!force
+      baseBody: (isOverwrite && c) ? c.latestBody : ui.editingPin.baseBody,
+      basePriority: (isOverwrite && c) ? c.latestPriority : ui.editingPin.basePriority,
+      baseRev: (isOverwrite && c) ? c.latestRev : ui.editingPin.baseRev,
+      force: false
     };
     if (room.id) {
       const m = await roomMutate('updatePin', payload);
       if (!m) return;
       if (m.conflict === 'CONFLICT_PIN_EDIT' && m.body && m.body.pin) {
         const latest = m.body.pin;
-        ui.editingPin.conflict = { latestBody: latest.body, latestPriority: latest.priority };
-        ui.editingPin.baseBody = latest.body;
-        ui.editingPin.basePriority = latest.priority;
-        ui.editingPin.baseRev = latest.rev || 0;
+        ui.editingPin.conflict = { latestBody: latest.body, latestPriority: latest.priority, latestRev: latest.rev || 0 };
         ui.editingPin.err = '';
         render();
-        focusKey('edit-body-' + p.id);
+        focusKey('edit-conflict-load-' + p.id);
         return;
       }
       if (m.conflict === 'CONFLICT_PIN_DELETED') {
@@ -1458,12 +1496,19 @@
     const compare = ui.view === 'slider' || ui.view === 'side' || (ui.view === 'v2' && ui.showPrevOpen && p.version === 'v1');
     const adj = ui.adjusting && ui.adjusting.id === p.id ? ui.adjusting : null;
     const isUnread = ui.unreadPins && ui.unreadPins.has(p.id);
+    const isLongBody = (p.body || '').length > 360 || (p.body || '').split('\n').length > 7;
+    const bodyExpanded = ui.expandedBodies && ui.expandedBodies.has(p.id);
     const li = h('li', { class: 'card' + (open ? ' open' : '') + (isUnread ? ' is-unread' : ''), id: 'card-' + p.id, 'data-pin': p.id },
       h('div', { class: 'card-top' },
         h('button', { type: 'button', class: 'badge ' + cls, 'data-key': 'badge-' + p.id, 'aria-label': '핀 ' + p.number + ' 시안에서 보기', onclick: () => selectPin(p.id, 'badge') }, String(p.number)),
-        h('button', { type: 'button', class: 'card-open', 'data-key': 'open-' + p.id, 'aria-expanded': String(open), 'aria-controls': 'thread-' + p.id, onclick: () => selectPin(p.id, 'card') },
-          h('span', { class: 'who' }, p.author, h('span', { class: 'role' }, C.LABEL.role[p.role]), p.editedAtKst ? h('span', { class: 'edited-tag' }, '(수정됨)') : null, isUnread ? h('span', { class: 'new-chip' }, '새 글') : null),
-          h('span', { class: 'body', style: { display: 'block' } }, ...renderLinkified(p.body))),
+        h('div', { style: { minWidth: '0' } },
+          h('button', { type: 'button', class: 'card-open', 'data-key': 'open-' + p.id, 'aria-expanded': String(open), 'aria-controls': 'thread-' + p.id, onclick: () => selectPin(p.id, 'card') },
+            h('span', { class: 'who' }, p.author, h('span', { class: 'role' }, C.LABEL.role[p.role]), p.editedAtKst ? h('span', { class: 'edited-tag' }, '(수정됨)') : null, isUnread ? h('span', { class: 'new-chip' }, '새 글') : null),
+            h('span', { class: 'body' + (isLongBody && !bodyExpanded ? ' is-clamped' : ''), style: { display: isLongBody && !bodyExpanded ? '-webkit-box' : 'block' } }, ...renderLinkified(p.body))),
+          isLongBody ? h('button', {
+            type: 'button', class: 'clamp-btn',
+            onclick: e => { e.stopPropagation(); if (bodyExpanded) ui.expandedBodies.delete(p.id); else ui.expandedBodies.add(p.id); renderPanel(); }
+          }, bodyExpanded ? '접기' : '더 보기') : null),
         h('span', { class: 'card-time num' }, adj ? C.fmtXY(adj) : fmtShortTime(p.createdAtKst, p.createdAtIso))),
       h('div', { class: 'card-foot' },
         h('span', { class: 'chip ' + cls }, p.status === 'resolved' ? '반영 완료' : C.LABEL.priority[p.priority]),
@@ -1480,12 +1525,12 @@
       if (ep) {
         const ef = h('form', { class: 'edit-pin-form', novalidate: true, onsubmit: e => submitEditPin(e, p, false) },
           ep.conflict ? h('div', { class: 'conflict-box', role: 'alert' },
-            h('strong', null, '다른 참여자가 먼저 이 핀을 수정했습니다.'),
+            h('strong', null, '다른 참여자가 먼저 이 핀을 수정했습니다. 아래에서 처리 방식을 선택해 주세요.'),
             h('div', null, '최신 저장 내용:'),
             h('div', { class: 'conflict-preview' }, ep.conflict.latestBody),
             h('div', { class: 'composer-actions' },
-              h('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: () => { ep.body = ep.conflict.latestBody; ep.priority = ep.conflict.latestPriority; ep.conflict = null; ui.editDrafts[p.id] = { body: ep.body, priority: ep.priority }; render(); focusKey('edit-body-' + p.id); } }, '최신 내용 불러오기'),
-              h('button', { type: 'button', class: 'btn btn-ink btn-sm', onclick: () => submitEditPin(null, p, true) }, '내 초안으로 덮어쓰기'))) : null,
+              h('button', { type: 'button', class: 'btn btn-outline btn-sm', 'data-key': 'edit-conflict-load-' + p.id, onclick: () => { ep.body = ep.conflict.latestBody; ep.priority = ep.conflict.latestPriority; ep.baseBody = ep.conflict.latestBody; ep.basePriority = ep.conflict.latestPriority; ep.baseRev = ep.conflict.latestRev; ep.conflict = null; ui.editDrafts[p.id] = { body: ep.body, priority: ep.priority }; render(); focusKey('edit-body-' + p.id); } }, '최신 내용 불러오기'),
+              h('button', { type: 'button', class: 'btn btn-ink btn-sm', 'data-key': 'edit-conflict-overwrite-' + p.id, onclick: () => submitEditPin(null, p, 'overwrite') }, '내 초안으로 덮어쓰기'))) : null,
           h('div', { class: 'radio-row' },
             h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'epPri-' + p.id, value: 'required', checked: ep.priority === 'required', onchange: () => { ep.priority = 'required'; ui.editDrafts[p.id] = { body: ep.body, priority: ep.priority }; } }), '필수 수정'),
             h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'epPri-' + p.id, value: 'suggestion', checked: ep.priority === 'suggestion', onchange: () => { ep.priority = 'suggestion'; ui.editDrafts[p.id] = { body: ep.body, priority: ep.priority }; } }), '검토 제안')),
@@ -1495,22 +1540,22 @@
               ep.body = e.target.value; ui.editDrafts[p.id] = { body: ep.body, priority: ep.priority };
               const cnt = C.countGraphemes(ep.body.trim());
               const cc = document.getElementById('epCount-' + p.id);
-              if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString(); }
+              if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''); }
             },
             onkeydown: e => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); ef.requestSubmit(); }
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!ep.conflict) ef.requestSubmit(); }
               else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); delete ui.editDrafts[p.id]; ui.editingPin = null; render(); focusKey('edit-' + p.id); }
             },
             'aria-label': '핀 ' + p.number + ' 요청 내용 수정', 'aria-invalid': ep.err ? 'true' : null
           }),
           (function () {
             const cnt = C.countGraphemes((ep.body || '').trim());
-            return h('p', { class: 'char-count' + (cnt > C.MAX_BODY_LEN ? ' over' : ''), id: 'epCount-' + p.id, hidden: cnt < 1800 }, cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString());
+            return h('p', { class: 'char-count' + (cnt > C.MAX_BODY_LEN ? ' over' : ''), id: 'epCount-' + p.id, hidden: cnt < 1800 }, cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''));
           })(),
           h('p', { class: 'field-error' }, ep.err || ''),
           h('div', { class: 'composer-actions' },
             h('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: () => { delete ui.editDrafts[p.id]; ui.editingPin = null; render(); focusKey('edit-' + p.id); } }, '취소'),
-            h('button', { type: 'submit', class: 'btn btn-ink btn-sm', 'data-key': 'edit-save-' + p.id }, '저장')));
+            h('button', { type: 'submit', class: 'btn btn-ink btn-sm', 'data-key': 'edit-save-' + p.id, disabled: !!ep.conflict }, '저장')));
         thread.append(ef);
       }
       for (const r of p.replies) {
@@ -1686,11 +1731,12 @@
       fill($('#cmpLeft'), ui.cmpA);
       fill($('#cmpRight'), ui.cmpB);
     }
-    const canApprove = hasAnyValidImage();
+    const canApprove = allVersions().some(v => images[v] && images[v].status === 'ok' && (state.project.isSynthetic || state.versions[v].source !== 'sample'));
     $('#approveBtn').hidden = lk;
     $('#approveBtn').disabled = !canApprove;
     $('#approveBtn').title = canApprove ? '' : '먼저 시안을 올려야 승인할 수 있습니다.';
     $('#printBtn').hidden = !lk;
+    if (lk) $('#printBtn').textContent = isMobile() ? (C.LABEL.version[a.version] + ' 승인서 PDF') : '승인서 인쇄/PDF';
     $('#approvedBadge').hidden = !lk;
     $('#approvedBadge').textContent = lk ? '최종 승인 완료 (' + vLabel(a.version) + ')' : '';
     $('#unlockBtn').hidden = !lk;
@@ -1734,6 +1780,7 @@
     document.body.classList.toggle('url-client-mode', isUrlGuest());
     if ($('#clientFixedBadge')) $('#clientFixedBadge').hidden = !(isUrlGuest() && ui.clientMode);
     if ($('#guestLang')) $('#guestLang').hidden = !isLive;
+    if ($('#jsonLiveNote')) $('#jsonLiveNote').hidden = !isLive;
     updateLiveBadge();
     const cmBtn = $('#clientModeBtn');
     if (cmBtn) {
@@ -1876,14 +1923,20 @@
     $('#confirmTitle').textContent = cfg.title;
     $('#confirmDesc').textContent = cfg.desc;
     $('#confirmOk').textContent = cfg.ok;
-    const rw = $('#confirmReasonWrap'), ri = $('#confirmReason'), ra = $('#confirmActor'), re = $('#confirmReasonErr');
+    const rw = $('#confirmReasonWrap'), ri = $('#confirmReason'), ra = $('#confirmActor'), re = $('#confirmReasonErr'), rae = $('#confirmActorErr');
     if (rw && ri) {
       rw.hidden = !cfg.withReason;
       ri.value = '';
       if (ra) ra.value = (ui.me && ui.me.author) ? ui.me.author : '';
       if (re) setFieldError(ri, re, '');
+      if (ra && rae) setFieldError(ra, rae, '');
     }
     openModal('confirmModal', cfg.opener, cfg.withReason ? '#confirmReason' : '#confirmCancel');
+  }
+  if ($('#confirmActor') && $('#confirmActorErr')) {
+    $('#confirmActor').addEventListener('input', () => {
+      if (!C.isBlank($('#confirmActor').value)) setFieldError($('#confirmActor'), $('#confirmActorErr'), '');
+    });
   }
   if ($('#confirmReason') && $('#confirmReasonErr')) {
     $('#confirmReason').addEventListener('input', () => {
@@ -1894,6 +1947,13 @@
     const cfg = confirmCfg; if (!cfg) return;
     const reason = $('#confirmReason') ? $('#confirmReason').value : '';
     const actor = $('#confirmActor') ? $('#confirmActor').value.trim() : '';
+    if (cfg.requireActor && C.isBlank(actor)) {
+      if ($('#confirmActor') && $('#confirmActorErr')) {
+        setFieldError($('#confirmActor'), $('#confirmActorErr'), '잠금 해제자 이름을 입력해 주세요.');
+        $('#confirmActor').focus();
+      }
+      return;
+    }
     if (cfg.requireReason && C.isBlank(reason)) {
       if ($('#confirmReason') && $('#confirmReasonErr')) {
         setFieldError($('#confirmReason'), $('#confirmReasonErr'), '잠금 해제 사유를 입력해 주세요.');
@@ -2061,8 +2121,8 @@
     $('#pjName').value = state.project.name || '';
     $('#pjClient').value = state.project.client || '';
     $('#pjAgency').value = state.project.agency || '';
-    $('#pjV1Label').value = vLabel('v1');
-    $('#pjV2Label').value = vLabel('v2');
+    $('#pjV1Label').value = (state.versions.v1 && state.versions.v1.label) || '';
+    $('#pjV2Label').value = (state.versions.v2 && state.versions.v2.label) || '';
     $('#pjMetaId').textContent = '프로젝트 ID · ' + state.project.id + (state.project.updatedAtKst ? ' · 최근 수정 ' + fmtTime(state.project.updatedAtKst, state.project.updatedAtIso, false) : '');
     setFieldError($('#pjName'), $('#pjNameErr'), '');
     for (const el of [$('#pjName'), $('#pjClient'), $('#pjAgency'), $('#pjV1Label'), $('#pjV2Label'), $('#projectInfoSave')]) {
@@ -2330,7 +2390,20 @@
       const defTarget = keys.includes(prevVal) ? prevVal : (keys.find(k => versionIsEmpty(k)) || keys[keys.length - 1]);
       targetSel.value = defTarget;
     }
-    const hasPending = keys.some(v => !!pending[v]);
+    const readyKeys = keys.filter(v => !!pending[v]);
+    const errKeys = keys.filter(v => !!slotErrors[v]);
+    const sumNote = $('#uploadSummaryNote');
+    if (sumNote) {
+      if (readyKeys.length && errKeys.length) {
+        sumNote.hidden = false;
+        sumNote.className = 'notice notice-danger';
+        sumNote.textContent = '부분 적용 안내: ' + readyKeys.map(v => vLabel(v) + '(' + pending[v].name + ')').join(', ') + '만 반영됩니다. 오류 슬롯(' + errKeys.map(vLabel).join(', ') + ')은 제외됩니다.';
+      } else {
+        sumNote.hidden = true;
+        sumNote.textContent = '';
+      }
+    }
+    const hasPending = readyKeys.length > 0;
     $('#uploadApply').disabled = !hasPending || !!ui.busy.upload;
   }
   function loadDataUrlIntoSlot(v, name, url) {
@@ -2595,6 +2668,14 @@
       ui.adjusting = null;
     }
 
+    if (wasSynthetic) {
+      for (const v of allVersions()) {
+        if (!pendingKeys.includes(v) && state.versions[v] && state.versions[v].source === 'sample') {
+          state.versions[v] = Object.assign({}, state.versions[v], { source: 'upload', fileName: '', src: null, summary: '', uploadedAtKst: '', uploadedAtIso: '' });
+          images[v] = { status: 'empty', src: null, w: 864, h: 1152 };
+        }
+      }
+    }
     for (const v of pendingKeys) {
       const p = pending[v];
       cacheFor(pid)[v] = p.url;
@@ -2625,6 +2706,7 @@
   $('#uploadBtn').addEventListener('click', e => openUpload(e.currentTarget));
 
   // ---------- 승인 ----------
+  const isApprovableVersion = v => !!(images[v] && images[v].status === 'ok' && state.versions[v] && (state.project.isSynthetic || state.versions[v].source !== 'sample'));
   function updateApproveThumb(resetAgree) {
     const checked = document.querySelector('input[name="apVersion"]:checked');
     const v = checked ? checked.value : 'v2';
@@ -2646,17 +2728,26 @@
     if ($('#approveWarn')) {
       $('#approveWarn').hidden = !totalOpenReq;
       if (totalOpenReq) {
-        $('#approveWarn').textContent = verOpenReq === totalOpenReq
-          ? ('선택 버전(' + vLabel(v) + ') 미해결 필수 수정 ' + totalOpenReq + '건이 남아 있습니다. 확인 후 승인해 주세요.')
-          : ('선택 버전(' + vLabel(v) + ') 미해결 필수 수정 ' + verOpenReq + '건 · 프로젝트 전체 ' + totalOpenReq + '건이 남아 있습니다. 확인 후 승인해 주세요.');
+        if (verOpenReq === totalOpenReq) {
+          $('#approveWarn').textContent = totalOpenReq === 1
+            ? ('선택 버전(' + vLabel(v) + ') 미해결 필수 수정 1건이 남아 있습니다. 확인 후 승인해 주세요.')
+            : ('선택 버전(' + vLabel(v) + ') 미해결 필수 수정 ' + totalOpenReq + '건이 남아 있습니다. 확인 후 승인해 주세요.');
+        } else {
+          $('#approveWarn').textContent = (verOpenReq === 1 ? '선택 버전(' + vLabel(v) + ') 미해결 필수 수정 1건' : '선택 버전(' + vLabel(v) + ') 미해결 필수 수정 ' + verOpenReq + '건') +
+            ' · 프로젝트 전체 ' + totalOpenReq + '건이 남아 있습니다. 확인 후 승인해 주세요.';
+        }
       } else {
         $('#approveWarn').textContent = '';
       }
     }
     if ($('#apAgreeLabel')) {
-      $('#apAgreeLabel').textContent = totalOpenReq
-        ? '미해결 필수 수정 ' + totalOpenReq + '건(선택 버전 ' + verOpenReq + '건)을 인지한 상태로 선택한 버전(' + vLabel(v) + ')을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.'
-        : '선택한 버전(' + vLabel(v) + ')을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.';
+      if (!totalOpenReq) {
+        $('#apAgreeLabel').textContent = '선택한 버전(' + vLabel(v) + ')을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.';
+      } else if (totalOpenReq === 1) {
+        $('#apAgreeLabel').textContent = '미해결 필수 수정 1건(선택 버전 ' + verOpenReq + '건)을 인지한 상태로 선택한 버전(' + vLabel(v) + ')을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.';
+      } else {
+        $('#apAgreeLabel').textContent = '미해결 필수 수정 ' + totalOpenReq + '건(선택 버전 ' + verOpenReq + '건)을 인지한 상태로 선택한 버전(' + vLabel(v) + ')을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.';
+      }
     }
     ui.approveSnap = { revision: room.revision, version: v, openRequired: totalOpenReq, pinSig: C.approvalPinSignature(state, v) };
   }
@@ -2666,14 +2757,14 @@
   }
   $('#approveBtn').addEventListener('click', e => {
     if (locked()) return;
-    if (!hasAnyValidImage()) { announce('먼저 시안을 올려야 승인할 수 있습니다.', true); return; }
     const keys = allVersions();
-    const okKeys = keys.filter(v => images[v] && images[v].status === 'ok');
-    const defVer = (C.isVersionId(ui.view) && okKeys.includes(ui.view)) ? ui.view : (okKeys.length ? okKeys[okKeys.length - 1] : keys[0]);
+    const okKeys = keys.filter(isApprovableVersion);
+    if (!okKeys.length) { announce('먼저 시안을 올려야 승인할 수 있습니다.', true); return; }
+    const defVer = (C.isVersionId(ui.view) && okKeys.includes(ui.view)) ? ui.view : okKeys[okKeys.length - 1];
     const radioBox = $('#apVersionRadios');
     radioBox.textContent = '';
     for (const v of keys.slice().reverse()) {
-      const ok = !!(images[v] && images[v].status === 'ok');
+      const ok = isApprovableVersion(v);
       radioBox.append(h('label', { class: 'radio' },
         h('input', { type: 'radio', name: 'apVersion', value: v, checked: v === defVer, disabled: !ok, onchange: () => updateApproveThumb(true) }),
         h('span', { id: 'apRadioLabel-' + v }, vLabel(v))));
@@ -2754,13 +2845,21 @@
       const prev = state.approval;
       const res = C.approve(state, fullInput, new Date());
       clearTimeout(saveTimer);
-      if (res.errors || !persistNow()) {
+      if (res.errors) {
+        state.approval = prev;
+        btn.disabled = false; btn.textContent = '최종 승인 확정'; ui.busy.approve = false;
+        $('#apFormErr').textContent = res.errors.version || '승인을 기록하지 못했습니다. 다시 시도해 주세요.';
+        return;
+      }
+      const recHash = await computeTextSha256(C.approvalCanonicalPayload(state));
+      if (recHash) state.approval.recordSha256 = recHash;
+      if (!persistNow()) {
         state.approval = prev;
         btn.disabled = false; btn.textContent = '최종 승인 확정'; ui.busy.approve = false;
         $('#apFormErr').textContent = '승인을 기록하지 못했습니다. 다시 시도해 주세요.';
         return;
       }
-      apObj = res.approval;
+      apObj = state.approval;
     }
     ui.view = apObj.version; ui.scaleMode = 'auto'; ui.scale = null; ui.draft = null; ui.adjusting = null;
     guardClicks(400);
@@ -2774,9 +2873,9 @@
     openConfirm({
       title: '승인 잠금을 해제할까요?',
       desc: '현재 승인이 해제되며, 해제자와 사유는 승인 감사 이력에 영구 기록됩니다.',
-      ok: '잠금 해제', withReason: true, requireReason: true, opener: e.currentTarget,
+      ok: '잠금 해제', withReason: true, requireActor: true, requireReason: true, opener: e.currentTarget,
       onOk: (reason, actor) => {
-        const by = actor || (ui.me && ui.me.author) || (DEMO_LANG === 'en' ? 'Agency' : '에이전시');
+        const by = actor.trim();
         if (room.id) {
           roomMutate('unlock', { reason, by }).then(m => { if (m) { render(); $('#approveBtn').focus(); announce('승인 잠금을 해제했습니다.'); } });
           return false;
@@ -2811,10 +2910,11 @@
             style: { left: p.x + '%', top: p.y + '%' }
           }, String(p.number))))
       : h('p', null, '승인 시안 이미지를 열 수 없습니다.');
+    const apProj = a.project || state.project;
     const dlItems = [
-      h('dt', null, '클라이언트'), h('dd', null, dash(state.project.client)),
-      h('dt', null, '에이전시'), h('dd', null, dash(state.project.agency)),
-      h('dt', null, '승인 버전'), h('dd', null, vLabel(a.version) + ' (' + a.asset.fileName + ', ' + a.asset.width + ' × ' + a.asset.height + ' px)'),
+      h('dt', null, '클라이언트'), h('dd', null, dash(apProj.client)),
+      h('dt', null, '에이전시'), h('dd', null, dash(apProj.agency)),
+      h('dt', null, '승인 버전'), h('dd', null, (a.versionLabel || vLabel(a.version)) + ' (' + a.asset.fileName + ', ' + a.asset.width + ' × ' + a.asset.height + ' px)'),
       h('dt', null, '승인자'), h('dd', null, a.approverName + (a.approverOrg ? ' · ' + a.approverOrg : '') + (a.approverEmail ? ' <' + a.approverEmail + '>' : '')),
       h('dt', null, '승인 시각'), h('dd', null, apTime),
       h('dt', null, '승인 메모'), h('dd', null, dash(a.note)),
@@ -2828,16 +2928,19 @@
           h('ul', null, hist.map(ev => h('li', { class: 'num' },
             (ev.type === 'unlocked' ? '[UNLOCK] ' + ev.previousId : '[APPROVED] ' + ev.id) + ' · ' + fmtTime(ev.atKst, ev.atIso, true) + (ev.by ? ' · ' + ev.by : '') + (ev.reason ? ' · ' + ev.reason : '')))))
       : null;
+    const repeatHead = a.snapshot.length > 8
+      ? h('tr', { class: 'ps-repeat-head' }, h('th', { colspan: '7' }, apProj.name + ' · ' + a.id + (a.asset && a.asset.sha256 ? ' · SHA-256 ' + a.asset.sha256.slice(0, 16) : '')))
+      : null;
     sheet.append(...[
       h('h1', null, '최종 시안 승인서'),
-      h('p', { class: 'ps-sub' }, state.project.name),
+      h('p', { class: 'ps-sub' }, apProj.name),
       h('p', { class: 'ps-tags' }, synthetic ? h('span', { class: 'ps-syn' }, '가상 예시 시안') : null, h('span', { class: 'ps-note' }, room.id ? '시안체크 · 실시간 클라우드 검수 룸' : '시안체크 · 브라우저 로컬 검수')),
       h('div', { class: 'ps-grid' },
         h('dl', null, ...dlItems),
-        h('div', { class: 'ps-thumb' }, thumbContent, h('p', null, vLabel(a.version) + (overlayPins.length ? ' · 핀 ' + overlayPins.length + '건 위치 표시' : '')))),
+        h('div', { class: 'ps-thumb' }, thumbContent, h('p', null, (a.versionLabel || vLabel(a.version)) + (overlayPins.length ? ' · 핀 ' + overlayPins.length + '건 위치 표시' : '')))),
       h('h2', null, '수정 내역 (' + a.snapshot.length + '건)'),
       a.snapshot.length
-        ? h('table', null, h('thead', null, h('tr', null, ['핀 번호', '버전', '유형', '상태', '좌표 (%)', '요청 내용', '답글'].map(t => h('th', null, t)))), h('tbody', null, rows))
+        ? h('table', null, h('thead', null, repeatHead, h('tr', null, ['핀 번호', '버전', '유형', '상태', '좌표 (%)', '요청 내용', '답글'].map(t => h('th', null, t)))), h('tbody', null, rows))
         : h('p', null, '수정 내역이 없습니다.'),
       auditEl,
       h('div', { class: 'ps-footer' },
@@ -2980,6 +3083,12 @@
           const actual = await computeSha256(src);
           if (actual && actual !== a.asset.sha256) {
             return '백업의 승인 파일 해시(SHA-256)가 일치하지 않아 불러올 수 없습니다.';
+          }
+        }
+        if (a.recordSha256) {
+          const actualRec = await computeTextSha256(C.approvalCanonicalPayload(s));
+          if (actualRec && actualRec !== a.recordSha256) {
+            return '백업의 승인 기록 무결성(당사자·프로젝트·내역)이 변경되어 불러올 수 없습니다.';
           }
         }
       }
@@ -3307,11 +3416,11 @@
   $('#versionSelect').addEventListener('click', e => { if (!C.isVersionId(ui.view)) setView(e.target.value); });
   $('#cmpLeft').addEventListener('change', e => { ui.cmpA = e.target.value; if (ui.cmpA === ui.cmpB) { const alt = allVersions().find(k => k !== ui.cmpA); if (alt) ui.cmpB = alt; } saveViewContext(); render(); });
   $('#cmpRight').addEventListener('change', e => { ui.cmpB = e.target.value; if (ui.cmpA === ui.cmpB) { const alt = allVersions().find(k => k !== ui.cmpB); if (alt) ui.cmpA = alt; } saveViewContext(); render(); });
-  for (const b of $$('#filterGroup .ft')) b.addEventListener('click', () => { ui.filter = b.dataset.filter; render(); });
-  for (const b of $$('#summary .kpi-btn')) b.addEventListener('click', () => { ui.filter = b.dataset.kpi; render(); });
-  if ($('#pinSort')) $('#pinSort').addEventListener('change', e => { ui.sort = e.target.value; renderPanel(); });
-  $('#pinSearch').addEventListener('input', e => { ui.search = e.target.value; renderCanvas(); renderPanel(); });
-  $('#pinSearchClear').addEventListener('click', () => { ui.search = ''; renderCanvas(); renderPanel(); $('#pinSearch').focus(); });
+  for (const b of $$('#filterGroup .ft')) b.addEventListener('click', () => { ui.filter = b.dataset.filter; saveViewContext(); render(); });
+  for (const b of $$('#summary .kpi-btn')) b.addEventListener('click', () => { ui.filter = b.dataset.kpi; saveViewContext(); render(); });
+  if ($('#pinSort')) $('#pinSort').addEventListener('change', e => { ui.sort = e.target.value; saveViewContext(); renderPanel(); });
+  $('#pinSearch').addEventListener('input', e => { ui.search = e.target.value; saveViewContext(); renderCanvas(); renderPanel(); });
+  $('#pinSearchClear').addEventListener('click', () => { ui.search = ''; saveViewContext(); renderCanvas(); renderPanel(); $('#pinSearch').focus(); });
   rovingGroup('#versionGroup', '.seg');
   rovingGroup('#filterGroup', '.ft');
 
@@ -3348,6 +3457,7 @@
   function finishBoot() {
     const initKeys = allVersions();
     const savedCtx = loadViewContext();
+    let restoreMTab = 'canvas';
     if (savedCtx) {
       if (savedCtx.cmpA && initKeys.includes(savedCtx.cmpA)) ui.cmpA = savedCtx.cmpA;
       if (savedCtx.cmpB && initKeys.includes(savedCtx.cmpB) && savedCtx.cmpB !== ui.cmpA) ui.cmpB = savedCtx.cmpB;
@@ -3355,10 +3465,15 @@
         ui.view = savedCtx.view;
       }
       if (savedCtx.selected && C.findPin(state, savedCtx.selected)) ui.selected = savedCtx.selected;
+      if (['all', 'open', 'required', 'suggestion', 'resolved'].includes(savedCtx.filter)) ui.filter = savedCtx.filter;
+      if (['priority', 'number', 'newest'].includes(savedCtx.sort)) ui.sort = savedCtx.sort;
+      if (typeof savedCtx.search === 'string') ui.search = savedCtx.search;
+      if (savedCtx.mTab === 'feedback') restoreMTab = 'feedback';
     } else if (locked()) {
       ui.view = state.approval.version;
     } else {
-      const nonEmpty = initKeys.filter(v => !versionIsEmpty(v));
+      const userVers = initKeys.filter(v => state.versions[v].source !== 'sample' && !versionIsEmpty(v));
+      const nonEmpty = userVers.length ? userVers : initKeys.filter(v => !versionIsEmpty(v));
       ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : initKeys[0];
     }
     const hashPin = /^#pin=([A-Za-z0-9_-]+)$/.exec(location.hash || '');
@@ -3370,7 +3485,7 @@
       if (ver.source === 'upload' && !ver.fileName) images[v] = { status: 'empty', src: null, w: ver.width || 864, h: ver.height || 1152 };
       else images[v] = { status: 'loading', src: (ver.source === 'sample' || ver.source === 'remote') ? ver.src : null, w: ver.width || 864, h: ver.height || 1152 };
     }
-    setMobileTab('canvas');
+    setMobileTab(restoreMTab);
     booted = true;
     render();
     loadImages();

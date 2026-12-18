@@ -86,7 +86,7 @@
     '클라우드 실시간 동기화됨': 'Synced to cloud', '동기화 중…': 'Syncing…',
     '클라우드 룸 · 링크 보유자 실시간 공유': 'Live cloud room · Real-time sync',
     '클라이언트 보기': 'Client view', '고객 보기': 'Client', '클라이언트 모드 · 나가기': 'Exit client view', '고객 모드 종료': 'Exit client', '클라이언트 검토 모드': 'Client review',
-    '요금 안내': 'Pricing', '최종 시안 승인': 'Final approval', '승인서 인쇄/PDF': 'Print/PDF', '읽기 전용': 'Read-only', '승인 완료': 'Approved', '승인 잠금 해제': 'Unlock approval',
+    '요금 안내': 'Pricing', '최종 시안 승인': 'Final approval', '승인서 인쇄/PDF': 'Print/PDF', '{v} 승인서 PDF': '{v} PDF', '읽기 전용': 'Read-only', '승인 완료': 'Approved', '승인 잠금 해제': 'Unlock approval',
     '먼저 시안을 올려야 승인할 수 있습니다.': 'Upload a design before approving.',
     '승인 완료 상태에서는 시안을 교체할 수 없습니다. 승인 잠금을 해제해 주세요.': 'Designs can’t be replaced after approval. Unlock the approval first.',
     '시안 캔버스': 'Design canvas', 'Enter 키로 핀 위치를 선택할 수 있습니다.': 'Press Enter to place a pin.', '비교 버전': 'Compare',
@@ -106,6 +106,9 @@
 
     '피드백': 'Feedback', '피드백 목록': 'Feedback list', '요약 복사': 'Copy summary', '카톡·이메일용 검수 요약 복사': 'Copy review summary for Slack or email', '수정 내역 CSV 다운로드': 'Download revision log as CSV',
     'JSON 백업': 'JSON', '현재 프로젝트 내보내기': 'Export this project', '전체 워크스페이스 내보내기': 'Export all projects', 'JSON 불러오기': 'Import JSON',
+    '실시간 룸에서는 이 프로젝트만 내보낼 수 있습니다.': 'Only this project can be exported in a live room.',
+    '오프라인 · 연결 복구 후 다시 전송해 주세요.': 'Offline · Reconnect to sync changes.',
+    '더 보기': 'Show more', '접기': 'Show less',
     '상태별 요약 필터': 'Filter by status summary', '상태 필터': 'Status filter', '정렬 기준': 'Sort order', '우선순위순': 'Priority', '번호순': 'Pin #', '최신순': 'Newest',
     '전체': 'All', '필수 수정 미해결': 'Required', '검토 제안': 'Suggestion', '반영 완료': 'Resolved', '미해결': 'Open', '필수 수정': 'Required fix',
     '핀 검색…': 'Search pins…', '피드백 내용·작성자·번호 검색': 'Search feedback by text, author or number', '검색어 지우기': 'Clear search', '이전 버전 미해결 핀': 'open pin from an earlier version',
@@ -121,6 +124,7 @@
     '다른 참여자가 작성한 핀은 이동할 수 없습니다.': 'Pins created by other participants cannot be moved.',
     '이전 버전 이월 핀은 해당 버전에서 이동할 수 있습니다.': 'Switch to the pin’s original version to move it.',
     '다른 참여자가 먼저 이 핀을 수정했습니다.': 'Another participant updated this pin first.',
+    '다른 참여자가 먼저 이 핀을 수정했습니다. 아래에서 처리 방식을 선택해 주세요.': 'Another participant updated this pin first. Choose how to proceed below.',
     '최신 저장 내용:': 'Latest saved version:', '최신 내용 불러오기': 'Load latest', '내 초안으로 덮어쓰기': 'Overwrite with my draft',
     '다른 참여자가 편집 중이던 핀을 삭제했습니다. 작성하던 초안을 복사해 보존할 수 있습니다.': 'Another participant deleted this pin while you were editing. You can copy your draft below.',
     '초안 복사': 'Copy draft', '작성 중이던 초안을 복사했습니다.': 'Draft copied.',
@@ -136,7 +140,9 @@
     '취소': 'Cancel', '등록': 'Post', '저장': 'Save', '수정': 'Edit', '삭제': 'Delete', '되돌리기': 'Undo', '닫기': 'Close', '열기': 'Open', '다시 열기': 'Reopen', '잠금됨': 'Locked', '(수정됨)': '(edited)', '핀 삭제': 'Delete pin',
     '유형 {v}': 'Type: {v}', '답글 {n}': 'Replies {n}', '답글 달기': 'Write a reply', '변경': 'Change', '답글 작성자': 'Reply author', '작성자 {name}': 'Replying as {name}', '작성자 변경': 'Change', '답글을 남기세요 (Ctrl+Enter 등록)': 'Write a reply (Ctrl+Enter to post)', '답글을 남기세요': 'Write a reply', '답글 등록': 'Reply',
     '핀 위치 조정': 'Adjust position', '위치 조정 중': 'Adjusting', 'Enter 저장': 'Enter to save', '클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소': 'Click canvas or use arrows (Shift 5%) · Esc to cancel',
-    '핀 {n}을 등록했습니다.': 'Pin {n} added.', '핀 {n}를 등록했습니다.': 'Pin {n} added.', '핀 {n} 위치를 옮겼습니다.': 'Pin {n} moved.', '핀 {n} 내용을 수정했습니다.': 'Pin {n} updated.', '핀 {n} 삭제를 완료했습니다.': 'Pin {n} deleted.', '핀 {n}을 복구했습니다.': 'Pin {n} restored.', '핀 {n}를 복구했습니다.': 'Pin {n} restored.',
+    '핀 {n}을 등록했습니다.': 'Pin {n} added.', '핀 {n}를 등록했습니다.': 'Pin {n} added.',
+    '핀 {n}을 등록했습니다. (검색·필터를 해제해 새 핀을 표시했습니다)': 'Pin {n} added (search/filter cleared so you can see it).',
+    '핀 {n}를 등록했습니다. (검색·필터를 해제해 새 핀을 표시했습니다)': 'Pin {n} added (search/filter cleared so you can see it).', '핀 {n} 위치를 옮겼습니다.': 'Pin {n} moved.', '핀 {n} 내용을 수정했습니다.': 'Pin {n} updated.', '핀 {n} 삭제를 완료했습니다.': 'Pin {n} deleted.', '핀 {n}을 복구했습니다.': 'Pin {n} restored.', '핀 {n}를 복구했습니다.': 'Pin {n} restored.',
     '답글을 등록했습니다.': 'Reply posted.', '답글을 수정했습니다.': 'Reply updated.', '답글을 삭제했습니다.': 'Reply deleted.', '답글 수정': 'Edit reply', '답글 삭제': 'Delete reply', '이 답글을 삭제할까요?': 'Delete this reply?',
     '반영 완료로 표시했습니다.': 'Marked as resolved.', '핀을 다시 열었습니다.': 'Pin reopened.', '이 핀의 요청과 답글이 함께 삭제됩니다.': 'This deletes the request and all of its replies.',
     '등록된 피드백이 없습니다.': 'No feedback yet.', '먼저 시안을 올리면 핀 피드백을 남길 수 있습니다.': 'Upload a design first to drop pins.',
@@ -183,9 +189,14 @@
     '확정 즉시 이 검수 룸이 잠기며, 인쇄·PDF용 최종 승인서(승인 일시·원본 확인 코드 포함)가 발급됩니다.': 'Confirming locks this review room immediately and generates a downloadable PDF sign-off record with timestamp and verification code.',
     '미해결 필수 수정 1건이 남아 있습니다. 확인 후 승인해 주세요.': '1 required fix is still open. Please review before approving.',
     '미해결 필수 수정 {n}건이 남아 있습니다. 확인 후 승인해 주세요.': '{n} required fixes are still open. Please review before approving.',
-    '선택 버전({v}) 미해결 필수 수정 {n}건이 남아 있습니다. 확인 후 승인해 주세요.': '{n} required fix(es) still open on {v}. Please review before approving.',
-    '선택 버전({v}) 미해결 필수 수정 {a}건 · 프로젝트 전체 {b}건이 남아 있습니다. 확인 후 승인해 주세요.': '{a} required fix(es) open on {v} ({b} project total). Please review before approving.',
-    '미해결 필수 수정 {b}건(선택 버전 {a}건)을 인지한 상태로 선택한 버전({v})을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge {b} open required fix(es) ({a} on {v}) and confirm {v} as final; post-approval changes require a separate scope agreement.',
+    '선택 버전({v}) 미해결 필수 수정 1건이 남아 있습니다. 확인 후 승인해 주세요.': '1 required fix is still open on {v}. Please review before approving.',
+    '선택 버전({v}) 미해결 필수 수정 {n}건이 남아 있습니다. 확인 후 승인해 주세요.': '{n} required fixes are still open on {v}. Please review before approving.',
+    '선택 버전({v}) 미해결 필수 수정 1건 · 프로젝트 전체 {b}건이 남아 있습니다. 확인 후 승인해 주세요.': '1 required fix open on {v} ({b} project total). Please review before approving.',
+    '선택 버전({v}) 미해결 필수 수정 {a}건 · 프로젝트 전체 {b}건이 남아 있습니다. 확인 후 승인해 주세요.': '{a} required fixes open on {v} ({b} project total). Please review before approving.',
+    '미해결 필수 수정 1건(선택 버전 {a}건)을 인지한 상태로 선택한 버전({v})을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge 1 open required fix ({a} on {v}) and confirm {v} as final; post-approval changes require a separate scope agreement.',
+    '미해결 필수 수정 {b}건(선택 버전 {a}건)을 인지한 상태로 선택한 버전({v})을 최종 확정하며, 승인 후 변경은 별도 협의로 진행됨을 확인합니다.': 'I acknowledge {b} open required fixes ({a} on {v}) and confirm {v} as final; post-approval changes require a separate scope agreement.',
+    '예시 시안은 실무 프로젝트의 승인 대상이 될 수 없습니다.': 'Sample designs cannot be approved for a real project.',
+    '부분 적용 안내: {a}만 반영됩니다. 오류 슬롯({b})은 제외됩니다.': 'Partial apply: only {a} will be applied. Errored slot(s) ({b}) will be skipped.',
     '승인 창을 열어 둔 사이 시안 또는 수정 요청이 변경되었습니다. 변경된 내역을 확인한 뒤 다시 동의해 주세요.': 'The design or feedback changed while this modal was open. Review the updates and re-confirm before approving.',
     '선택한 버전을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.': 'I confirm the selected version as final; new requests or scope changes afterward require a separate schedule and fee.',
     '선택한 버전({v})을 최종 시안으로 확정하며, 이후 신규 요청·범위 변경은 별도 일정 및 비용 협의로 진행됨을 확인합니다.': 'I confirm {v} as the final approved design; new requests or scope changes afterward require a separate schedule and fee.',
@@ -198,6 +209,8 @@
     '최종 승인 완료 ({v})': 'Approved ({v})', '승인 잠금을 해제할까요?': 'Unlock this approval?', '현재 승인이 해제되며, 해제 사유는 승인 감사 이력에 영구 기록됩니다.': 'This revokes the current approval and logs your unlock reason in the project audit trail.',
     '현재 승인이 해제되며, 해제자와 사유는 승인 감사 이력에 영구 기록됩니다.': 'This revokes the current approval and logs your name and reason in the audit trail.',
     '잠금 해제자 이름': 'Unlocked by', '(감사 이력에 기록)': '(logged in audit trail)',
+    '잠금 해제자 이름을 입력해 주세요.': 'Enter the name of the person unlocking.',
+    '백업의 승인 기록 무결성(당사자·프로젝트·내역)이 변경되어 불러올 수 없습니다.': 'Approval record integrity mismatch (project/party/log altered); import blocked.',
     '잠금 해제 사유': 'Unlock reason', '(필수 · 감사 이력에 기록)': '(required · logged in audit trail)',
     '잠금 해제 사유를 입력해 주세요.': 'Enter a reason for unlocking.',
     '승인 잠금 해제 후 삭제할 수 있습니다.': 'Unlock the approval before deleting this project.',
@@ -314,7 +327,7 @@
     Object.assign(C.LABEL.status, { open: 'Open', resolved: 'Resolved' });
     C.CSV_HEADER.splice(0, C.CSV_HEADER.length, 'Pin', 'Version', 'Status', 'Type', 'Author', 'Role', 'X (%)', 'Y (%)', 'Request', 'Replies', 'Created at', 'Project', 'Approval ID', 'Approver', 'Approved at', 'File SHA-256');
     C.formatShareSummary = (state, view, includePrevOpen) => {
-      const name = v => labelEn(state.versions[v].label);
+      const name = v => labelEn(C.versionDisplayLabel(state, v));
       const oneLine = s => String(s || '').replace(/\s+/g, ' ').trim();
       const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
       const pins = C.pinsInScope(state.pins, view || 'v2', !!includePrevOpen, state), c = C.counts(pins), a = state.approval;
@@ -324,7 +337,11 @@
       lines.push('- Scope: ' + (C.isVersionId(view) ? name(view) + (includePrevOpen ? ' (+ open pins from earlier versions)' : '') : C.versionKeys(state).map(name).join(' · ')) + ' | ' + c.total + ' total (' + c.openRequired + ' required open · ' + plural(c.openSuggestion, 'suggestion', 'suggestions') + ' · ' + c.resolved + ' resolved)');
       if (C.isLocked(state)) {
         const apTime = C.formatTime(a.approvedAtKst, a.approvedAtIso, 'en', true);
-        lines.push('- Status: Approved (' + [name(a.version), a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : ''), apTime, 'ID ' + a.id].concat(a.asset && a.asset.sha256 ? ['SHA256 ' + a.asset.sha256.slice(0, 12)] : []).join(' · ') + ')');
+        const openAll = Number(a.openRequiredAtApproval) || 0;
+        const parts = [name(a.version), a.approverName + (a.approverOrg ? ' (' + a.approverOrg + ')' : ''), apTime, 'ID ' + a.id];
+        if (a.asset && a.asset.sha256) parts.push('SHA-256 ' + a.asset.sha256.slice(0, 16));
+        if (openAll > 0) parts.push(plural(openAll, 'required fix', 'required fixes') + ' open across project at approval');
+        lines.push('- Status: Approved (' + parts.join(' · ') + ')');
         if (a.note) lines.push('- Approval note: ' + oneLine(a.note));
       } else {
         const reqN = C.openRequiredCount(state);
