@@ -1127,6 +1127,12 @@
     if (room.id) return '#v=' + encodeURIComponent(p.version) + '&pin=' + encodeURIComponent(p.id);
     return '#p=' + encodeURIComponent(state.project.id) + '&v=' + encodeURIComponent(p.version) + '&pin=' + encodeURIComponent(p.id);
   }
+  function buildPinShareUrl(p) {
+    const sp = new URLSearchParams(location.search);
+    sp.delete('k');
+    const q = sp.toString();
+    return location.origin + location.pathname + (q ? '?' + q : '') + buildPinHash(p);
+  }
   function syncPinHash(p) {
     try {
       const next = p ? (location.pathname + location.search + buildPinHash(p)) : (location.pathname + location.search);
@@ -1580,7 +1586,7 @@
           h('span', { class: 'chip-sub num lnk-like' }, '답글 ' + p.replies.length),
           open ? h('button', {
             type: 'button', class: 'lnk', 'data-key': 'copy-link-' + p.id, 'aria-label': '핀 ' + p.number + ' 링크 복사',
-            onclick: () => copyText(location.origin + location.pathname + location.search + buildPinHash(p)).then(() => announce('핀 #' + p.number + ' 링크를 복사했습니다.'))
+            onclick: () => copyText(buildPinShareUrl(p)).then(() => announce('핀 #' + p.number + ' 링크를 복사했습니다.'))
           }, '링크') : null,
           editable ? h('button', { type: 'button', class: 'lnk', 'data-key': 'edit-' + p.id, 'aria-label': '핀 ' + p.number + ' 수정', onclick: () => startEditPin(p) }, '수정') : null,
           editable ? h('button', { type: 'button', class: 'lnk', 'data-key': 'toggle-' + p.id, 'aria-label': '핀 ' + p.number + (p.status === 'resolved' ? ' 다시 열기' : ' 반영 완료'), onclick: () => toggleStatus(p) }, p.status === 'resolved' ? '다시 열기' : '반영 완료') : null,
@@ -2549,6 +2555,7 @@
       workspace.activeId = res.newId;
       assetStore.migrateProjectId(res.oldId, res.newId);
       persistNow();
+      syncPinHash(ui.selected ? C.findPin(state, ui.selected) : null);
     }
     closeModal('projectModal');
     render();
@@ -2950,7 +2957,10 @@
         if (shouldClearPins) { ui.selected = null; ui.draft = null; ui.adjusting = null; }
         ui.view = done[done.length - 1];
         ui.cmpB = done[done.length - 1];
+        if (ui.selected && !C.pinsInScope(state.pins, ui.view).some(x => x.id === ui.selected)) ui.selected = null;
         ensureComparePair();
+        syncPinHash(ui.selected ? C.findPin(state, ui.selected) : null);
+        saveViewContext();
         ui.scaleMode = 'auto'; ui.scale = null;
         uploadApplied = true;
         uploadAddedVersions = [];
@@ -3005,11 +3015,14 @@
       ui.view = done[done.length - 1];
     }
     ui.cmpB = done[done.length - 1];
+    if (ui.selected && !C.pinsInScope(state.pins, ui.view).some(x => x.id === ui.selected)) ui.selected = null;
     ensureComparePair();
     ui.busy.upload = false;
     ui.scaleMode = 'auto';
     ui.scale = null;
     persistNow();
+    syncPinHash(ui.selected ? C.findPin(state, ui.selected) : null);
+    saveViewContext();
     uploadApplied = true;
     uploadAddedVersions = [];
     closeModal('uploadModal');
@@ -3545,6 +3558,7 @@
         const keys = allVersions();
         Object.assign(ui, { selected: null, draft: null, adjusting: null, scaleMode: 'auto', scale: null, view: locked() ? state.approval.version : keys[keys.length - 1], filter: 'all', search: '', missingWarned: false });
         ensureComparePair();
+        syncPinHash(null);
         persistNow();
         closeModal('importModal');
         Promise.all(idbTasks).then(() => loadImages()).then(() => announce('워크스페이스 백업 ' + res.projects.length + '건을 병합 추가했습니다.'));
@@ -3577,6 +3591,7 @@
       const keys = allVersions();
       Object.assign(ui, { selected: null, draft: null, adjusting: null, scaleMode: 'auto', scale: null, view: locked() ? state.approval.version : keys[keys.length - 1], filter: 'all', search: '', missingWarned: false });
       ensureComparePair();
+      syncPinHash(null);
       persistNow();
       closeModal('importModal');
       Promise.all(idbTasks).then(() => loadImages()).then(() => announce('전체 워크스페이스(' + workspace.projects.length + '건)를 복원했습니다.'));
@@ -3609,6 +3624,7 @@
     const keys = allVersions();
     Object.assign(ui, { selected: null, draft: null, adjusting: null, scaleMode: 'auto', scale: null, view: locked() ? state.approval.version : keys[keys.length - 1], filter: 'all', search: '', missingWarned: false });
     ensureComparePair();
+    syncPinHash(null);
     persistNow();
     closeModal('importModal');
     Promise.all(idbTasks).then(() => loadImages()).then(() => announce(mode === 'add' ? 'JSON 백업을 새 프로젝트로 추가했습니다.' : 'JSON 백업을 불러왔습니다.'));
@@ -3710,6 +3726,7 @@
         delete uploadCache[oldId];
         const keep = { me: ui.me };
         Object.assign(ui, freshUi(), keep);
+        syncPinHash(null);
         persistNow();
         assetStore.removeProject(oldId).then(() => loadImages()).then(() => { $('#resetBtn').focus(); announce('예시 데이터로 초기화했습니다.'); });
         return false;

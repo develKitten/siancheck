@@ -444,6 +444,18 @@ async function run(base, app, newPage) {
   await P.eval(`document.querySelector('#cBody').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await P.wait(`window.__siancheck.state.pins.some(p=>p.body==='Chat enter instant pin' && p.author==='Studio Lead')`, 'Enter 즉시 핀 등록');
   check('demo-chat-enter', '로그인 후 이름 입력 없이 핀 클릭 즉시 본문 포커스 + Enter 바로 등록', noAuthorInput);
+  // 편집 화면(&k=...)에서 핀 링크 복사 시 편집 키(k)가 제거되어 고객 권한으로만 열리는지 실제 브라우저 검증
+  const targetPinId = await P.eval(`window.__siancheck.state.pins.find(p=>p.body==='Chat enter instant pin').id`);
+  const editorHasKey = await P.eval(`location.search.includes('k=') && !!window.__siancheck.room.editKey`);
+  await P.click(`[data-key="copy-link-${targetPinId}"]`);
+  await sleep(100);
+  const copiedPinUrl = await P.eval(`window.__siancheck.lastCopiedSummary`);
+  const pinUrlSafe = editorHasKey && typeof copiedPinUrl === 'string' && !copiedPinUrl.includes('k=') && copiedPinUrl.includes('#v=') && copiedPinUrl.includes('pin=' + targetPinId);
+  const G2 = await newPage('en-US');
+  await G2.goto(copiedPinUrl);
+  await G2.wait(`window.__siancheck && window.__siancheck.room && window.__siancheck.room.id`, '복사한 핀 링크 게스트 로드');
+  const g2Perm = await G2.eval(`({canEdit:window.__siancheck.room.canEdit,clientMode:window.__siancheck.ui.clientMode,selected:window.__siancheck.ui.selected,noUpload:document.querySelector('#uploadBtn').offsetParent===null,noEditBtn:!document.querySelector('[data-key="del-${targetPinId}"]')})`);
+  check('demo-pin-link-no-editkey', '편집 화면에서 복사한 핀 링크에 편집 키(k)가 빠지고, 새 브라우저에서 고객 권한 격리+해당 핀 선택 상태로 열림', pinUrlSafe && g2Perm.canEdit === false && g2Perm.clientMode === true && g2Perm.selected === targetPinId && g2Perm.noUpload && g2Perm.noEditBtn, { copiedPinUrl, g2Perm });
   const G = await newPage('en-US');
   await G.goto(liveClientUrl);
   await G.wait(`window.__siancheck && window.__siancheck.room && window.__siancheck.room.id`, '게스트 룸 로드');
@@ -482,11 +494,13 @@ async function run(base, app, newPage) {
   const hashBlocked = await P.eval(`window.__siancheck.ui.selected === null && location.hash === ''`);
   check('demo-hash-scope', '다른 프로젝트 ID가 지정된 핀 URL 해시는 현재 프로젝트 핀을 열지 않고 정리', hashBlocked);
 
-  // 샘플에서 V1만 업로드 + Keep 선택 시 V2 예시 이미지 유지(고아 핀 방지) 및 V2 승인 차단 유지 검증
+  // 샘플에서 핀 선택(#p=PRJ-SYN-2026-01...) 후 V1만 Keep 업로드 → 해시 갱신 및 새로고침 시 '프로젝트 없음' 오경고 없음 + V2 예시 이미지 유지·승인 차단 검증
   const K = await newPage('en-US');
   await K.goto(base + '/demo?lang=en');
   const emptyVerSummary = await K.eval(`(() => { const st = window.SiancheckCore.clone(window.__siancheck.state); st.pins = st.pins.filter(p => p.version === 'v2'); return window.SiancheckCore.formatShareSummary(st, 'v1', false); })()`);
   check('demo-empty-ver-summary', '특정 버전에만 핀이 없을 때 요약 문구가 프로젝트 전체가 아닌 해당 버전 부재를 명시', emptyVerSummary.includes('No requests on this version.'), emptyVerSummary);
+  await K.click('.card-open');
+  await K.wait(`location.hash.includes('PRJ-SYN-2026-01')`, '예시 핀 선택 해시 기록');
   await K.click('#uploadBtn');
   const kRoot = (await K.send('DOM.getDocument', { depth: 0 })).root;
   const kInputs = await K.send('DOM.querySelectorAll', { nodeId: kRoot.nodeId, selector: '#uploadSlots input[type=file]' });
@@ -495,10 +509,17 @@ async function run(base, app, newPage) {
   await K.wait(`!document.querySelector('#uploadApply').disabled`, 'Keep V1 업로드 준비');
   await K.click('#uploadApply');
   await K.wait(`window.__siancheck.state.versions.v1.fileName==='my-design.png'`, 'Keep V1 업로드 적용');
+  const hashAfterPromo = await K.eval(`location.hash`);
   const keepCheck = await K.eval(`({v1Ok:window.__siancheck.images.v1.status==='ok',v2Ok:window.__siancheck.images.v2.status==='ok',v2Src:window.__siancheck.state.versions.v2.source,pins:window.__siancheck.state.pins.length})`);
   await K.click('#approveBtn');
   const v2Disabled = await K.eval(`document.querySelector('input[name="apVersion"][value="v2"]').disabled === true && document.querySelector('input[name="apVersion"][value="v1"]').disabled === false`);
   check('demo-keep-v1-no-orphan', '샘플에서 V1만 Keep 업로드 시 V2 핀 고아화 방지 및 V2 예시 시안 승인 차단 유지', keepCheck.v1Ok && keepCheck.v2Ok && keepCheck.v2Src === 'sample' && keepCheck.pins > 0 && v2Disabled, { keepCheck, v2Disabled });
+  await K.click('#approveModal [data-close]');
+  await K.send('Page.reload');
+  await K.wait(`window.__siancheck && window.__siancheck.state && window.__siancheck.state.versions.v1.fileName==='my-design.png'`, '승격 후 새로고침 복원');
+  await sleep(300);
+  const reloadState = await K.eval(`({hash:location.hash,toast:document.querySelector('#toast')?document.querySelector('#toast').textContent:'',errToast:document.querySelector('#toast')?document.querySelector('#toast').classList.contains('err'):false,pins:window.__siancheck.state.pins.length})`);
+  check('demo-promote-reload-no-warn', '샘플→실무 승격 직후 새로고침 시 이전 PRJ-SYN 해시로 인한 프로젝트 없음 오경고 미발생', !hashAfterPromo.includes('PRJ-SYN-2026-01') && !reloadState.errToast && !/not found|찾을 수 없/i.test(reloadState.toast) && reloadState.pins > 0, { hashAfterPromo, reloadState });
 
   // ---------- 계측과 콘솔 ----------
   const sum = await app.store.summary();
