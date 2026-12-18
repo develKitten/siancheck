@@ -27,6 +27,10 @@
     es: null,
     pollTimer: null
   };
+  const auth = { user: null, rooms: [], loaded: false };
+  let authMode = 'signup';
+  let pendingAfterAuth = null;
+  const isChatEnter = e => !e.isComposing && e.keyCode !== 229 && e.key === 'Enter' && !e.shiftKey && !e.altKey;
   const COMPARE_BAR_H = 40;                           // 비교 헤더 바 30px + 여백 10px
   const MIN_SCALE = 0.2, MAX_SCALE = 4;
   const $ = s => document.querySelector(s);
@@ -408,7 +412,7 @@
     if (!keys.includes(ui.cmpB) || ui.cmpB === ui.cmpA) ui.cmpB = keys[keys.length - 1] === ui.cmpA ? keys[0] : keys[keys.length - 1];
   }
   // E2E 시험용 읽기 창구
-  window.__siancheck = { get workspace() { return workspace; }, get state() { return state; }, ui, images, room };
+  window.__siancheck = { get workspace() { return workspace; }, get state() { return state; }, ui, images, room, auth };
 
   // ---------- IndexedDB 로컬 이미지 저장소 (외부 전송 없음) ----------
   const assetStore = (function () {
@@ -1222,7 +1226,11 @@
             h('button', { type: 'button', class: 'lnk lnk-pill', onclick: () => { ui.editComposerAuthor = true; render(); focusKey('c-author'); } }, '변경'))
         : h('div', { class: 'cf' },
             h('label', { class: 'label', for: 'cAuthor' }, '작성자 이름'),
-            h('input', { id: 'cAuthor', type: 'text', 'data-key': 'c-author', value: ui.composer.author, placeholder: '예: 홍길동 팀장', maxlength: '40', autocomplete: 'off', oninput: set('author'), 'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'cAuthorErr' : null }),
+            h('input', {
+              id: 'cAuthor', type: 'text', 'data-key': 'c-author', value: ui.composer.author, placeholder: '예: 홍길동 팀장', maxlength: '40', autocomplete: 'off', oninput: set('author'),
+              onkeydown: e => { if (isChatEnter(e) && !C.isBlank(ui.composer.author)) { e.preventDefault(); focusKey('c-body'); } },
+              'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'cAuthorErr' : null
+            }),
             h('p', { class: 'field-error', id: 'cAuthorErr' }, err.author || '')),
       (ui.clientMode || compactAuthor) ? null : h('fieldset', { class: 'cf' }, h('legend', { class: 'label' }, '역할'),
         h('div', { class: 'radio-row' }, radio('cRole', 'client', '클라이언트', 'role'), radio('cRole', 'designer', '디자이너', 'role'))),
@@ -1231,24 +1239,24 @@
       h('div', { class: 'cf' },
         h('label', { class: 'label', for: 'cBody' }, '요청 내용'),
         h('textarea', {
-          id: 'cBody', rows: '3', 'data-key': 'c-body', placeholder: isMobile() ? '수정 요청 내용을 입력하세요' : '수정 요청 내용을 입력하세요 (Ctrl+Enter 등록)', value: ui.composer.body,
+          id: 'cBody', rows: '3', 'data-key': 'c-body', placeholder: isMobile() ? '수정 요청 내용을 입력하세요' : '의견 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)', value: ui.composer.body,
           oninput: e => {
             ui.composer.body = e.target.value;
             const cnt = C.countGraphemes(ui.composer.body.trim());
             const cc = document.getElementById('cBodyCount');
-            if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString(); }
+            if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''); }
           },
-          onkeydown: e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); } },
+          onkeydown: e => { if (isChatEnter(e)) { e.preventDefault(); form.requestSubmit(); } },
           'aria-invalid': err.body ? 'true' : null, 'aria-describedby': err.body ? 'cBodyErr' : null
         }),
         (function () {
           const cnt = C.countGraphemes((ui.composer.body || '').trim());
-          return h('p', { class: 'char-count' + (cnt > C.MAX_BODY_LEN ? ' over' : ''), id: 'cBodyCount', hidden: cnt < 1800 }, cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString());
+          return h('p', { class: 'char-count' + (cnt > C.MAX_BODY_LEN ? ' over' : ''), id: 'cBodyCount', hidden: cnt < 1800 }, cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''));
         })(),
         h('p', { class: 'field-error', id: 'cBodyErr' }, err.body || '')),
       h('div', { class: 'composer-actions' },
         h('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: cancelDraft }, '취소'),
-        h('button', { type: 'submit', class: 'btn btn-ink btn-sm', id: 'composerSubmit', 'data-key': 'c-submit', title: 'Ctrl+Enter로 빠른 등록' }, '등록')));
+        h('button', { type: 'submit', class: 'btn btn-ink btn-sm', id: 'composerSubmit', 'data-key': 'c-submit', title: 'Enter로 바로 등록' }, '등록')));
     form.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelDraft(); } });
     return form;
   }
@@ -1543,7 +1551,7 @@
               if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''); }
             },
             onkeydown: e => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!ep.conflict) ef.requestSubmit(); }
+              if (isChatEnter(e)) { e.preventDefault(); if (!ep.conflict) ef.requestSubmit(); }
               else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); delete ui.editDrafts[p.id]; ui.editingPin = null; render(); focusKey('edit-' + p.id); }
             },
             'aria-label': '핀 ' + p.number + ' 요청 내용 수정', 'aria-invalid': ep.err ? 'true' : null
@@ -1568,7 +1576,7 @@
               rows: '2', 'data-key': 'edit-reply-' + r.id, value: er.body,
               oninput: e => { er.body = e.target.value; },
               onkeydown: e => {
-                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); rf.requestSubmit(); }
+                if (isChatEnter(e)) { e.preventDefault(); rf.requestSubmit(); }
                 else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ui.editingReply = null; render(); focusKey('open-' + p.id); }
               },
               'aria-label': '답글 수정', 'aria-invalid': er.err ? 'true' : null
@@ -1608,9 +1616,9 @@
           }
           form.append(h('div', { class: 'reply-row' },
             h('textarea', {
-              rows: '1', 'data-key': 'reply-' + p.id, placeholder: isMobile() ? '답글을 남기세요' : '답글을 남기세요 (Ctrl+Enter 등록)', 'aria-label': '핀 ' + p.number + ' 답글 내용',
+              rows: '1', 'data-key': 'reply-' + p.id, placeholder: isMobile() ? '답글을 남기세요' : '답글 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)', 'aria-label': '핀 ' + p.number + ' 답글 내용',
               value: ui.replyDraft[p.id] || '', oninput: e => { ui.replyDraft[p.id] = e.target.value; },
-              onkeydown: e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); } },
+              onkeydown: e => { if (isChatEnter(e)) { e.preventDefault(); form.requestSubmit(); } },
               'aria-invalid': err.body ? 'true' : null, 'aria-describedby': err.body ? 'rErr-' + p.id : null
             }),
             h('button', { type: 'submit', class: 'btn btn-outline btn-sm', 'data-key': 'reply-submit-' + p.id }, '답글 등록')),
@@ -1967,7 +1975,146 @@
     if (r !== false && cfg.opener && document.contains(cfg.opener) && cfg.opener.offsetParent !== null && !cfg.opener.disabled) cfg.opener.focus();
   });
 
-  // ---------- 요금 · 실시간 클라우드 공유 · 단축키 ----------
+  // ---------- 요금 · 계정 로그인(1회 무료 체험) · 실시간 클라우드 공유 · 단축키 ----------
+  function renderAuthButton() {
+    const btn = $('#authBtn');
+    if (!btn) return;
+    if (!auth.user) {
+      btn.textContent = DEMO_LANG === 'en' ? 'Log in' : '로그인';
+      return;
+    }
+    const rem = auth.user.plan === 'trial' ? Math.max(0, (auth.user.trialRoomsLimit || 1) - (auth.user.trialRoomsUsed || 0)) : 99;
+    if (isMobile()) btn.textContent = auth.user.name;
+    else if (DEMO_LANG === 'en') btn.textContent = auth.user.name + (rem > 0 ? ' · 1 free trial' : ' · Trial used');
+    else btn.textContent = auth.user.name + (rem > 0 ? ' · 무료 1회 남음' : ' · 체험 완료');
+  }
+  function syncAuthAuthor() {
+    if (!auth.user || ui.clientMode) return;
+    ui.me = { author: auth.user.name, role: 'designer' };
+    ui.composer.author = auth.user.name;
+    ui.composer.role = 'designer';
+    saveAuthor(ui.me);
+  }
+  async function fetchAuthState() {
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      auth.user = data.user || null;
+      auth.rooms = Array.isArray(data.rooms) ? data.rooms : [];
+      auth.loaded = true;
+      syncAuthAuthor();
+      renderAuthButton();
+    } catch (e) {}
+  }
+  function renderRoomListItems(ulEl) {
+    if (!ulEl) return;
+    ulEl.textContent = '';
+    for (const r of auth.rooms) {
+      const href = '/r/' + encodeURIComponent(r.roomId) + '?lang=' + DEMO_LANG + '&k=' + encodeURIComponent(r.editKey);
+      ulEl.append(h('li', { class: 'auth-room-item' },
+        h('span', { title: r.projectName || r.roomId }, r.projectName || r.roomId),
+        h('a', { class: 'btn btn-outline btn-sm', href }, '열기')));
+    }
+  }
+  function setAuthMode(mode) {
+    authMode = mode === 'login' ? 'login' : 'signup';
+    if ($('#tabAuthSignup')) $('#tabAuthSignup').setAttribute('aria-selected', String(authMode === 'signup'));
+    if ($('#tabAuthLogin')) $('#tabAuthLogin').setAttribute('aria-selected', String(authMode === 'login'));
+    if ($('#authNameWrap')) $('#authNameWrap').hidden = authMode !== 'signup';
+    if ($('#authSubmitBtn')) $('#authSubmitBtn').textContent = authMode === 'signup' ? '무료 체험 시작' : '로그인';
+    if ($('#authErr')) $('#authErr').textContent = '';
+  }
+  function openAuthModal(opener, mode) {
+    const loggedIn = !!auth.user;
+    if ($('#authGuestPane')) $('#authGuestPane').hidden = loggedIn;
+    if ($('#authAccountPane')) $('#authAccountPane').hidden = !loggedIn;
+    if (loggedIn) {
+      const rem = auth.user.plan === 'trial' ? Math.max(0, (auth.user.trialRoomsLimit || 1) - (auth.user.trialRoomsUsed || 0)) : 99;
+      if ($('#authProfileName')) $('#authProfileName').textContent = auth.user.name + ' (' + auth.user.email + ')';
+      if ($('#authProfileMeta')) $('#authProfileMeta').textContent = rem > 0 ? '무료 실전 클라우드 룸 1회 사용 가능' : '무료 실전 체험 1회 사용 완료 · 유료 플랜 전환 가능';
+      if ($('#authRoomsWrap')) $('#authRoomsWrap').hidden = auth.rooms.length === 0;
+      renderRoomListItems($('#authRoomList'));
+      openModal('authModal', opener);
+      return;
+    }
+    setAuthMode(mode || 'signup');
+    if ($('#authName') && !$('#authName').value && ui.me && ui.me.author) $('#authName').value = ui.me.author;
+    if ($('#authPassword')) $('#authPassword').value = '';
+    openModal('authModal', opener, authMode === 'signup' ? '#authName' : '#authEmail');
+  }
+  function openPaywallModal(opener) {
+    if ($('#paywallRoomsWrap')) $('#paywallRoomsWrap').hidden = auth.rooms.length === 0;
+    renderRoomListItems($('#paywallRoomList'));
+    if ($('#paywallUpgradeLink')) $('#paywallUpgradeLink').href = '/?lang=' + DEMO_LANG + '&plan=studio#trial';
+    openModal('paywallModal', opener);
+  }
+  if ($('#authBtn')) $('#authBtn').addEventListener('click', e => { pendingAfterAuth = null; openAuthModal(e.currentTarget, 'signup'); });
+  if ($('#tabAuthSignup')) $('#tabAuthSignup').addEventListener('click', () => { setAuthMode('signup'); if ($('#authName')) $('#authName').focus(); });
+  if ($('#tabAuthLogin')) $('#tabAuthLogin').addEventListener('click', () => { setAuthMode('login'); if ($('#authEmail')) $('#authEmail').focus(); });
+  if ($('#paywallPricingBtn')) {
+    $('#paywallPricingBtn').addEventListener('click', () => {
+      closeModal('paywallModal', false);
+      openModal('pricingModal', $('#pricingBtn'));
+    });
+  }
+  if ($('#authLogoutBtn')) {
+    $('#authLogoutBtn').addEventListener('click', async () => {
+      try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+      auth.user = null; auth.rooms = [];
+      renderAuthButton();
+      closeModal('authModal');
+      announce('로그아웃했습니다.');
+    });
+  }
+  if ($('#authForm')) {
+    $('#authForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const errEl = $('#authErr');
+      const btn = $('#authSubmitBtn');
+      const name = $('#authName') ? $('#authName').value.trim() : '';
+      const email = $('#authEmail') ? $('#authEmail').value.trim() : '';
+      const password = $('#authPassword') ? $('#authPassword').value : '';
+      errEl.textContent = '';
+      if (authMode === 'signup' && !name) { errEl.textContent = '표시 이름을 입력해 주세요.'; $('#authName').focus(); return; }
+      if (!C.isValidEmail(email)) { errEl.textContent = '올바른 이메일 형식을 입력해 주세요.'; $('#authEmail').focus(); return; }
+      if (password.length < 6) { errEl.textContent = '비밀번호는 6자 이상 입력해 주세요.'; $('#authPassword').focus(); return; }
+      btn.disabled = true;
+      try {
+        const res = await fetch(authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(authMode === 'signup' ? { name, email, password } : { email, password })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          if (data.error === 'EMAIL_EXISTS') errEl.textContent = '이미 가입된 이메일입니다. 로그인 탭을 이용해 주세요.';
+          else if (data.error === 'INVALID_CREDENTIALS') errEl.textContent = '이메일 또는 비밀번호가 올바르지 않습니다.';
+          else if (res.status === 429) errEl.textContent = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.';
+          else errEl.textContent = '계정 처리에 실패했습니다. 입력 정보를 확인해 주세요.';
+          return;
+        }
+        auth.user = data.user;
+        auth.rooms = Array.isArray(data.rooms) ? data.rooms : [];
+        syncAuthAuthor();
+        renderAuthButton();
+        const nextAct = pendingAfterAuth;
+        pendingAfterAuth = null;
+        closeModal('authModal', false);
+        render();
+        announce(authMode === 'signup' ? '가입이 완료되었습니다. 무료 체험 1회로 바로 시작할 수 있습니다.' : '로그인했습니다.');
+        if (nextAct === 'createLiveRoom') {
+          renderShareModal();
+          openModal('shareModal', $('#shareBtn'));
+          createLiveRoomFlow();
+        }
+      } catch (err) {
+        errEl.textContent = '네트워크 오류로 처리하지 못했습니다. 다시 시도해 주세요.';
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
   $('#pricingBtn').addEventListener('click', e => openModal('pricingModal', e.currentTarget));
   function renderShareModal() {
     const isLive = !!room.id;
@@ -1975,6 +2122,16 @@
       $('#shareDesc').textContent = isLive
         ? '실시간 클라우드 룸이 활성화되어 있습니다. 아래 클라이언트 링크를 카톡·이메일로 전달하면 가입 없이 바로 검수할 수 있습니다.'
         : '실시간 클라우드 링크를 만들면 여러 노트북과 스마트폰(카톡)에서 가입 없이 동시에 접속해 핀·답글·화면 캡처·승인을 라이브로 동기화할 수 있습니다.';
+    }
+    if ($('#shareTrialNote') && !isLive) {
+      if (!auth.user) {
+        $('#shareTrialNote').textContent = '에이전시 계정 로그인 후 실전 클라우드 룸 1회를 무료로 생성할 수 있습니다. 클라이언트 링크는 가입 없이 14일간 유지되며, 타인 핀 수정·삭제와 잠금 해제가 자동 차단됩니다.';
+      } else {
+        const rem = auth.user.plan === 'trial' ? Math.max(0, (auth.user.trialRoomsLimit || 1) - (auth.user.trialRoomsUsed || 0)) : 99;
+        $('#shareTrialNote').textContent = rem > 0
+          ? '무료 실전 체험 1회를 사용해 실시간 클라우드 룸을 생성합니다. 클라이언트 링크는 가입 없이 14일간 유지됩니다.'
+          : '무료 실전 체험 1회를 모두 사용했습니다. 기존 체험 룸을 이어서 쓰거나 유료 플랜을 신청해 주세요.';
+      }
     }
     if ($('#shareCreatePane')) $('#shareCreatePane').hidden = isLive;
     if ($('#shareLivePane')) $('#shareLivePane').hidden = !isLive;
@@ -1995,50 +2152,81 @@
       openModal('shareModal', e.currentTarget, room.id ? '#shareCopyClientBtn' : '#shareCreateLiveBtn');
     });
   }
-  if ($('#shareCreateLiveBtn')) {
-    $('#shareCreateLiveBtn').addEventListener('click', async () => {
-      const btn = $('#shareCreateLiveBtn');
-      const errEl = $('#shareCreateErr');
-      if (btn.disabled) return;
-      btn.disabled = true; btn.textContent = '클라우드 룸 생성 중…';
-      if (errEl) errEl.textContent = '';
-      try {
-        const imgs = {};
-        for (const v of allVersions()) {
-          if (state.versions[v].source === 'upload' && state.versions[v].fileName) {
-            const raw = cacheFor(state.project.id)[v] || await assetStore.get(state.project.id, v);
-            if (raw) imgs[v] = await compressDataUrlIfNeeded(raw);
-          }
+  async function createLiveRoomFlow() {
+    const btn = $('#shareCreateLiveBtn');
+    const errEl = $('#shareCreateErr');
+    if (!btn || btn.disabled) return;
+    if (!auth.loaded) await fetchAuthState();
+    if (!auth.user) {
+      closeModal('shareModal', false);
+      pendingAfterAuth = 'createLiveRoom';
+      openAuthModal($('#shareBtn'), 'signup');
+      return;
+    }
+    if (auth.user.plan === 'trial' && (auth.user.trialRoomsUsed || 0) >= (auth.user.trialRoomsLimit || 1)) {
+      closeModal('shareModal', false);
+      openPaywallModal($('#shareBtn'));
+      return;
+    }
+    btn.disabled = true; btn.textContent = '클라우드 룸 생성 중…';
+    if (errEl) errEl.textContent = '';
+    try {
+      const imgs = {};
+      for (const v of allVersions()) {
+        if (state.versions[v].source === 'upload' && state.versions[v].fileName) {
+          const raw = cacheFor(state.project.id)[v] || await assetStore.get(state.project.id, v);
+          if (raw) imgs[v] = await compressDataUrlIfNeeded(raw);
         }
-        const res = await fetch('/api/rooms', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ state, images: imgs })
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'ROOM_FAILED');
-        room.id = data.roomId;
-        room.editKey = data.editKey;
-        room.canEdit = true;
-        room.revision = data.revision;
-        room.viewers = 1;
-        state = data.state;
-        workspace.projects = [state];
-        workspace.activeId = state.project.id;
-        try {
-          history.replaceState(null, '', '/r/' + room.id + '?lang=' + DEMO_LANG + '&k=' + encodeURIComponent(room.editKey));
-        } catch (e) {}
-        connectRoomStream();
-        await loadImages();
-        render();
-        renderShareModal();
-        announce('실시간 클라우드 링크를 만들었습니다.');
-      } catch (e) {
-        if (errEl) errEl.textContent = '동기화에 실패했습니다. 다시 시도해 주세요.';
-      } finally {
-        btn.disabled = false; btn.textContent = '실시간 클라우드 링크 만들기';
       }
-    });
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state, images: imgs })
+      });
+      const data = await res.json();
+      if (res.status === 401 && data.error === 'AUTH_REQUIRED') {
+        auth.user = null; renderAuthButton();
+        closeModal('shareModal', false);
+        pendingAfterAuth = 'createLiveRoom';
+        openAuthModal($('#shareBtn'), 'signup');
+        return;
+      }
+      if (res.status === 402 && data.error === 'TRIAL_LIMIT_REACHED') {
+        if (data.user) auth.user = data.user;
+        if (Array.isArray(data.rooms)) auth.rooms = data.rooms;
+        renderAuthButton();
+        closeModal('shareModal', false);
+        openPaywallModal($('#shareBtn'));
+        return;
+      }
+      if (!res.ok) throw new Error(data.error || 'ROOM_FAILED');
+      if (data.user) auth.user = data.user;
+      if (Array.isArray(data.rooms)) auth.rooms = data.rooms;
+      renderAuthButton();
+      room.id = data.roomId;
+      room.editKey = data.editKey;
+      room.canEdit = true;
+      room.revision = data.revision;
+      room.viewers = 1;
+      state = data.state;
+      workspace.projects = [state];
+      workspace.activeId = state.project.id;
+      try {
+        history.replaceState(null, '', '/r/' + room.id + '?lang=' + DEMO_LANG + '&k=' + encodeURIComponent(room.editKey));
+      } catch (e) {}
+      connectRoomStream();
+      await loadImages();
+      render();
+      renderShareModal();
+      announce('실시간 클라우드 링크를 만들었습니다.');
+    } catch (e) {
+      if (errEl) errEl.textContent = '동기화에 실패했습니다. 다시 시도해 주세요.';
+    } finally {
+      btn.disabled = false; btn.textContent = '실시간 클라우드 링크 만들기';
+    }
+  }
+  if ($('#shareCreateLiveBtn')) {
+    $('#shareCreateLiveBtn').addEventListener('click', createLiveRoomFlow);
   }
   if ($('#shareCopyClientBtn')) {
     $('#shareCopyClientBtn').addEventListener('click', () => {
@@ -3489,6 +3677,7 @@
     booted = true;
     render();
     loadImages();
+    fetchAuthState();
   }
   function showRoomNotFound() {
     const appEl = $('#app'), nf = $('#roomNotFound');

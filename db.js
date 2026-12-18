@@ -48,6 +48,28 @@ CREATE TABLE IF NOT EXISTS room_assets (
   updated_at_iso TEXT NOT NULL,
   PRIMARY KEY (room_id, version_id)
 ) STRICT;
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  pw_hash TEXT NOT NULL,
+  plan TEXT NOT NULL DEFAULT 'trial',
+  trial_rooms_used INTEGER NOT NULL DEFAULT 0,
+  created_at_iso TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at_iso TEXT NOT NULL,
+  created_at_iso TEXT NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS user_rooms (
+  room_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  edit_key TEXT NOT NULL,
+  project_name TEXT NOT NULL,
+  created_at_iso TEXT NOT NULL
+) STRICT;
 `;
 
 const PG_SCHEMA = `
@@ -91,6 +113,28 @@ CREATE TABLE IF NOT EXISTS room_assets (
   data_b64 TEXT NOT NULL,
   updated_at_iso TEXT NOT NULL,
   PRIMARY KEY (room_id, version_id)
+);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  pw_hash TEXT NOT NULL,
+  plan TEXT NOT NULL DEFAULT 'trial',
+  trial_rooms_used INTEGER NOT NULL DEFAULT 0,
+  created_at_iso TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at_iso TEXT NOT NULL,
+  created_at_iso TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_rooms (
+  room_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  edit_key TEXT NOT NULL,
+  project_name TEXT NOT NULL,
+  created_at_iso TEXT NOT NULL
 );
 `;
 
@@ -185,11 +229,59 @@ class SqliteStore {
   async deleteRoomAsset(roomId, versionId) {
     this.db.prepare('DELETE FROM room_assets WHERE room_id = ? AND version_id = ?').run(roomId, versionId);
   }
+  async createUser({ id, email, name, pwHash }) {
+    const now = new Date().toISOString();
+    const res = this.db.prepare('INSERT INTO users (id, email, name, pw_hash, plan, trial_rooms_used, created_at_iso) VALUES (?, ?, ?, ?, ?, 0, ?) ON CONFLICT (email) DO NOTHING')
+      .run(id, email, name, pwHash, 'trial', now);
+    if (res.changes !== 1) return null;
+    return { id, email, name, plan: 'trial', trialRoomsUsed: 0, trialRoomsLimit: 1, createdAtIso: now };
+  }
+  async getUserByEmail(email) {
+    const row = this.db.prepare('SELECT id, email, name, pw_hash, plan, trial_rooms_used, created_at_iso FROM users WHERE email = ?').get(email);
+    if (!row) return null;
+    return { id: row.id, email: row.email, name: row.name, pwHash: row.pw_hash, plan: row.plan, trialRoomsUsed: row.trial_rooms_used, trialRoomsLimit: 1, createdAtIso: row.created_at_iso };
+  }
+  async getUserById(id) {
+    const row = this.db.prepare('SELECT id, email, name, plan, trial_rooms_used, created_at_iso FROM users WHERE id = ?').get(id);
+    if (!row) return null;
+    return { id: row.id, email: row.email, name: row.name, plan: row.plan, trialRoomsUsed: row.trial_rooms_used, trialRoomsLimit: 1, createdAtIso: row.created_at_iso };
+  }
+  async createSession(tokenHash, userId, expiresAtIso) {
+    const now = new Date().toISOString();
+    this.db.prepare('DELETE FROM sessions WHERE expires_at_iso < ?').run(now);
+    this.db.prepare('INSERT OR REPLACE INTO sessions (token_hash, user_id, expires_at_iso, created_at_iso) VALUES (?, ?, ?, ?)').run(tokenHash, userId, expiresAtIso, now);
+  }
+  async getSessionUser(tokenHash) {
+    const now = new Date().toISOString();
+    const row = this.db.prepare(`SELECT u.id, u.email, u.name, u.plan, u.trial_rooms_used, u.created_at_iso
+      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at_iso > ?`).get(tokenHash, now);
+    if (!row) return null;
+    return { id: row.id, email: row.email, name: row.name, plan: row.plan, trialRoomsUsed: row.trial_rooms_used, trialRoomsLimit: 1, createdAtIso: row.created_at_iso };
+  }
+  async deleteSession(tokenHash) {
+    this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+  }
+  async consumeTrialRoom(userId) {
+    const u = await this.getUserById(userId);
+    if (!u) return false;
+    if (u.plan !== 'trial') return true;
+    const res = this.db.prepare("UPDATE users SET trial_rooms_used = trial_rooms_used + 1 WHERE id = ? AND plan = 'trial' AND trial_rooms_used < 1").run(userId);
+    return res.changes === 1;
+  }
+  async recordUserRoom({ roomId, userId, editKey, projectName }) {
+    const now = new Date().toISOString();
+    this.db.prepare('INSERT OR REPLACE INTO user_rooms (room_id, user_id, edit_key, project_name, created_at_iso) VALUES (?, ?, ?, ?, ?)').run(roomId, userId, editKey, projectName || '', now);
+  }
+  async listUserRooms(userId) {
+    return this.db.prepare(`SELECT ur.room_id AS roomId, ur.edit_key AS editKey, ur.project_name AS projectName, ur.created_at_iso AS createdAtIso
+      FROM user_rooms ur JOIN rooms r ON r.id = ur.room_id WHERE ur.user_id = ? ORDER BY ur.created_at_iso DESC LIMIT 10`).all(userId);
+  }
   async summary() {
     const uniques = `COUNT(DISTINCT CASE WHEN event = 'pageview' THEN day || visitor END) AS uniqueVisitors,
       COUNT(DISTINCT CASE WHEN event = 'demo_open' THEN day || visitor END) AS demoOpens,
       COUNT(DISTINCT CASE WHEN event = 'pricing_view' THEN day || visitor END) AS pricingViews`;
     const totals = { ...this.db.prepare(`SELECT ${uniques} FROM events`).get(), signups: this.db.prepare('SELECT COUNT(*) AS n FROM waitlist').get().n };
+    const registeredUsers = this.db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
     const rows = new Map();
     const row = r => {
       const key = JSON.stringify([r.source, r.medium, r.campaign]);
@@ -204,6 +296,7 @@ class SqliteStore {
       storageEngine: 'sqlite',
       storageCreatedAtKst: this.db.prepare("SELECT value FROM meta WHERE key = 'created_at_kst'").get().value,
       totals,
+      registeredUsers,
       bySource: [...rows.values()].sort((a, b) => b.uniqueVisitors - a.uniqueVisitors || b.signups - a.signups || a.source.localeCompare(b.source)),
       signupsByPlan: group('plan'),
       signupsByLang: group('lang')
@@ -307,12 +400,78 @@ class PgStore {
   async deleteRoomAsset(roomId, versionId) {
     await this.pool.query('DELETE FROM room_assets WHERE room_id = $1 AND version_id = $2', [roomId, versionId]);
   }
+  async createUser({ id, email, name, pwHash }) {
+    const now = new Date().toISOString();
+    const res = await this.pool.query(
+      'INSERT INTO users (id, email, name, pw_hash, plan, trial_rooms_used, created_at_iso) VALUES ($1,$2,$3,$4,$5,0,$6) ON CONFLICT (email) DO NOTHING',
+      [id, email, name, pwHash, 'trial', now]
+    );
+    if (res.rowCount !== 1) return null;
+    return { id, email, name, plan: 'trial', trialRoomsUsed: 0, trialRoomsLimit: 1, createdAtIso: now };
+  }
+  async getUserByEmail(email) {
+    const { rows } = await this.pool.query('SELECT id, email, name, pw_hash, plan, trial_rooms_used, created_at_iso FROM users WHERE email = $1', [email]);
+    if (!rows.length) return null;
+    const row = rows[0];
+    return { id: row.id, email: row.email, name: row.name, pwHash: row.pw_hash, plan: row.plan, trialRoomsUsed: row.trial_rooms_used, trialRoomsLimit: 1, createdAtIso: row.created_at_iso };
+  }
+  async getUserById(id) {
+    const { rows } = await this.pool.query('SELECT id, email, name, plan, trial_rooms_used, created_at_iso FROM users WHERE id = $1', [id]);
+    if (!rows.length) return null;
+    const row = rows[0];
+    return { id: row.id, email: row.email, name: row.name, plan: row.plan, trialRoomsUsed: row.trial_rooms_used, trialRoomsLimit: 1, createdAtIso: row.created_at_iso };
+  }
+  async createSession(tokenHash, userId, expiresAtIso) {
+    const now = new Date().toISOString();
+    await this.pool.query('DELETE FROM sessions WHERE expires_at_iso < $1', [now]);
+    await this.pool.query(
+      'INSERT INTO sessions (token_hash, user_id, expires_at_iso, created_at_iso) VALUES ($1,$2,$3,$4) ON CONFLICT (token_hash) DO UPDATE SET user_id=EXCLUDED.user_id, expires_at_iso=EXCLUDED.expires_at_iso',
+      [tokenHash, userId, expiresAtIso, now]
+    );
+  }
+  async getSessionUser(tokenHash) {
+    const now = new Date().toISOString();
+    const { rows } = await this.pool.query(
+      `SELECT u.id, u.email, u.name, u.plan, u.trial_rooms_used, u.created_at_iso
+       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at_iso > $2`,
+      [tokenHash, now]
+    );
+    if (!rows.length) return null;
+    const row = rows[0];
+    return { id: row.id, email: row.email, name: row.name, plan: row.plan, trialRoomsUsed: row.trial_rooms_used, trialRoomsLimit: 1, createdAtIso: row.created_at_iso };
+  }
+  async deleteSession(tokenHash) {
+    await this.pool.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);
+  }
+  async consumeTrialRoom(userId) {
+    const u = await this.getUserById(userId);
+    if (!u) return false;
+    if (u.plan !== 'trial') return true;
+    const res = await this.pool.query("UPDATE users SET trial_rooms_used = trial_rooms_used + 1 WHERE id = $1 AND plan = 'trial' AND trial_rooms_used < 1", [userId]);
+    return res.rowCount === 1;
+  }
+  async recordUserRoom({ roomId, userId, editKey, projectName }) {
+    const now = new Date().toISOString();
+    await this.pool.query(
+      'INSERT INTO user_rooms (room_id, user_id, edit_key, project_name, created_at_iso) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (room_id) DO UPDATE SET project_name=EXCLUDED.project_name',
+      [roomId, userId, editKey, projectName || '', now]
+    );
+  }
+  async listUserRooms(userId) {
+    const { rows } = await this.pool.query(
+      `SELECT ur.room_id AS "roomId", ur.edit_key AS "editKey", ur.project_name AS "projectName", ur.created_at_iso AS "createdAtIso"
+       FROM user_rooms ur JOIN rooms r ON r.id = ur.room_id WHERE ur.user_id = $1 ORDER BY ur.created_at_iso DESC LIMIT 10`,
+      [userId]
+    );
+    return rows;
+  }
   async summary() {
     const uniques = `COUNT(DISTINCT CASE WHEN event = 'pageview' THEN day || visitor END)::int AS "uniqueVisitors",
       COUNT(DISTINCT CASE WHEN event = 'demo_open' THEN day || visitor END)::int AS "demoOpens",
       COUNT(DISTINCT CASE WHEN event = 'pricing_view' THEN day || visitor END)::int AS "pricingViews"`;
     const evTot = (await this.pool.query(`SELECT ${uniques} FROM events`)).rows[0];
     const wlTot = (await this.pool.query('SELECT COUNT(*)::int AS n FROM waitlist')).rows[0].n;
+    const uTot = (await this.pool.query('SELECT COUNT(*)::int AS n FROM users')).rows[0].n;
     const rows = new Map();
     const row = r => {
       const key = JSON.stringify([r.source, r.medium, r.campaign]);
@@ -328,6 +487,7 @@ class PgStore {
       storageEngine: 'postgres',
       storageCreatedAtKst: created,
       totals: { ...evTot, signups: wlTot },
+      registeredUsers: uTot,
       bySource: [...rows.values()].sort((a, b) => b.uniqueVisitors - a.uniqueVisitors || b.signups - a.signups || a.source.localeCompare(b.source)),
       signupsByPlan: await group('plan'),
       signupsByLang: await group('lang')

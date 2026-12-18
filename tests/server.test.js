@@ -24,7 +24,13 @@ async function boot(t, options) {
   t.after(async () => { await app.stop(); removeDir(dataDir); });
   const base = 'http://127.0.0.1:' + port;
   const post = (url, body, headers) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': UA, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-  return { app, post, logs, get: (url, headers) => fetch(base + url, { headers }) };
+  const signup = async (name = 'Test Lead', email = `lead-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.com`, password = 'password123') => {
+    const r = await post('/api/auth/signup', { name, email, password });
+    assert.equal(r.status, 201);
+    const cookie = String(r.headers.get('set-cookie') || '').split(';')[0];
+    return { cookie, data: await r.json(), email, password };
+  };
+  return { app, post, logs, signup, get: (url, headers) => fetch(base + url, { headers }) };
 }
 
 for (const adminToken of ['', TOKEN]) {
@@ -417,7 +423,8 @@ test('실시간 클라우드 룸: 생성, 자산 조회, 게스트 권한 격리
     approvalHistory: []
   };
   const png1x1 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-  const createRes = await s.post('/api/rooms', { state: sampleState, images: { v1: png1x1 } });
+  const auth = await s.signup();
+  const createRes = await s.post('/api/rooms', { state: sampleState, images: { v1: png1x1 } }, { Cookie: auth.cookie });
   assert.equal(createRes.status, 201);
   const created = await createRes.json();
   assert.ok(created.roomId && created.editKey);
@@ -538,7 +545,8 @@ test('코어 회귀 검증: 최신순 시각 정렬, EN 샘플 메타 정리, �
   // 5) 라이브 룸 답글 수정·삭제 및 게스트 권한 격리
   const s = await boot(t);
   Core.unlock(st, 'reopen');
-  const createRes = await s.post('/api/rooms', { state: st, images: {} });
+  const auth = await s.signup();
+  const createRes = await s.post('/api/rooms', { state: st, images: {} }, { Cookie: auth.cookie });
   assert.equal(createRes.status, 201);
   const { roomId, editKey } = await createRes.json();
   const r1 = await (await s.post(`/api/rooms/${roomId}/mutate`, {
@@ -580,7 +588,8 @@ test('P0/P1 통합 회귀: 손상 PNG·위장 GIF 차단, 동시 승인/편집 4
   const s = await boot(t);
   const st = Core.createBlankProject({ name: 'Concurrency Audit' }).state;
   const p1 = Core.addPin(st, { x: 20, y: 20, version: 'v2', author: 'Kim', role: 'designer', priority: 'required', body: 'Initial text' }).pin;
-  const createRes = await s.post('/api/rooms', { state: st, images: {} });
+  const auth = await s.signup();
+  const createRes = await s.post('/api/rooms', { state: st, images: {} }, { Cookie: auth.cookie });
   assert.equal(createRes.status, 201);
   const { roomId, editKey, revision: initRev } = await createRes.json();
 
@@ -698,7 +707,8 @@ test('2차 감사 P0/P1 회귀: 승인 당사자 변조 차단, 샘플 오승인
   // 4) 라이브 룸: 서버 승인 recordSha256 발급 + 3자 편집 충돌 차단
   const s = await boot(t);
   Core.unlock(st, 'reopen for live test', new Date(), 'Lead');
-  const createRes = await s.post('/api/rooms', { state: st, images: { v1: validPngB64, v2: validPngB64 } });
+  const auth = await s.signup();
+  const createRes = await s.post('/api/rooms', { state: st, images: { v1: validPngB64, v2: validPngB64 } }, { Cookie: auth.cookie });
   assert.equal(createRes.status, 201);
   const { roomId, editKey, state: liveSt } = await createRes.json();
   const pinId = liveSt.pins[0].id;
@@ -735,4 +745,43 @@ test('2차 감사 P0/P1 회귀: 승인 당사자 변조 차단, 샘플 오승인
   const apState = (await apRes.json()).state;
   const expectedHash = crypto.createHash('sha256').update(Core.approvalCanonicalPayload(apState)).digest('hex');
   assert.equal(apState.approval.recordSha256, expectedHash);
+});
+
+test('계정 로그인 필수 + 1회 무료 실전 룸 체험 + 2회차 402 업그레이드 벽', async t => {
+  const s = await boot(t);
+  const Core = require('../public/demo/core.js');
+  const st = Core.createBlankProject({ name: 'Trial Gate Test' }).state;
+
+  // 비로그인 룸 생성은 401 AUTH_REQUIRED
+  const unauth = await s.post('/api/rooms', { state: st, images: {} });
+  assert.equal(unauth.status, 401);
+  assert.equal((await unauth.json()).error, 'AUTH_REQUIRED');
+
+  // 가입 → 세션 유지 + trialRoomsUsed=0
+  const { cookie, email, password } = await s.signup('박지훈 디자이너', 'park@studio.kr', 'secret123');
+  const me1 = await (await s.get('/api/auth/me', { Cookie: cookie })).json();
+  assert.equal(me1.user.name, '박지훈 디자이너');
+  assert.equal(me1.user.trialRoomsUsed, 0);
+
+  // 1회차 룸 생성 성공 (201) + trialRoomsUsed=1
+  const r1 = await s.post('/api/rooms', { state: st, images: {} }, { Cookie: cookie });
+  assert.equal(r1.status, 201);
+  const d1 = await r1.json();
+  assert.equal(d1.user.trialRoomsUsed, 1);
+  assert.equal(d1.rooms.length, 1);
+
+  // 2회차 룸 생성은 402 TRIAL_LIMIT_REACHED 차단
+  const r2 = await s.post('/api/rooms', { state: st, images: {} }, { Cookie: cookie });
+  assert.equal(r2.status, 402);
+  assert.equal((await r2.json()).error, 'TRIAL_LIMIT_REACHED');
+
+  // 로그아웃 → 세션 만료 → 재로그인 복구
+  assert.equal((await s.post('/api/auth/logout', {}, { Cookie: cookie })).status, 200);
+  assert.equal((await (await s.get('/api/auth/me', { Cookie: cookie })).json()).user, null);
+  const loginRes = await s.post('/api/auth/login', { email, password });
+  assert.equal(loginRes.status, 200);
+  const loginCookie = String(loginRes.headers.get('set-cookie') || '').split(';')[0];
+  const me2 = await (await s.get('/api/auth/me', { Cookie: loginCookie })).json();
+  assert.equal(me2.user.trialRoomsUsed, 1);
+  assert.equal(me2.rooms.length, 1);
 });

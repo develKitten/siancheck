@@ -211,9 +211,41 @@ function createServer(options) {
   const store = createStore({ dataDir: path.resolve(opt.dataDir), databaseUrl: opt.databaseUrl });
   const limitWaitlist = rateLimiter(WAITLIST_PER_MINUTE), limitTrack = rateLimiter(TRACK_PER_MINUTE);
   const limitRoomCreate = rateLimiter(ROOM_CREATE_PER_MINUTE), limitRoomMutate = rateLimiter(ROOM_MUTATE_PER_MINUTE);
-  const limitFigma = rateLimiter(FIGMA_PER_MINUTE);
+  const limitFigma = rateLimiter(FIGMA_PER_MINUTE), limitAuth = rateLimiter(15);
   const digest = v => crypto.createHash('sha256').update(String(v)).digest();
   const shaHex = v => crypto.createHash('sha256').update(String(v)).digest('hex');
+  const SESSION_COOKIE = 'siancheck_sid';
+  const SESSION_TTL_SEC = 30 * 24 * 3600;
+  function hashPassword(pw) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+    return 'scrypt:' + salt + ':' + derived;
+  }
+  function verifyPassword(pw, stored) {
+    const parts = String(stored || '').split(':');
+    if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+    const derived = crypto.scryptSync(String(pw), parts[1], 64);
+    const expected = Buffer.from(parts[2], 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  }
+  function readCookie(req, name) {
+    const raw = String(req.headers.cookie || '');
+    for (const part of raw.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx < 0) continue;
+      if (part.slice(0, idx).trim() === name) return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+    return '';
+  }
+  function sessionCookieHeader(req, token, maxAge) {
+    const isSecure = opt.onRender || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+    return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${isSecure ? '; Secure' : ''}`;
+  }
+  async function getSessionUser(req) {
+    const tok = readCookie(req, SESSION_COOKIE);
+    if (!tok || tok.length < 16) return null;
+    return store.getSessionUser(shaHex(tok));
+  }
 
   // 실시간 SSE 스트림 관리 (roomId -> Set<{res, sid}>)
   const roomStreams = new Map();
@@ -262,10 +294,61 @@ function createServer(options) {
   }
   const json = (req, res, status, value, headers) => send(req, res, status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }, JSON.stringify(value));
 
+  async function handleAuthApi(req, res, url) {
+    if (req.method === 'GET' && url.pathname === '/api/auth/me') {
+      const user = await getSessionUser(req);
+      const rooms = user ? await store.listUserRooms(user.id) : [];
+      return json(req, res, 200, { ok: true, user, rooms });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/auth/signup') {
+      limitAuth(clientIp(req));
+      const body = await readJson(req, BODY_LIMIT);
+      const email = text(body.email).toLowerCase();
+      const name = text(body.name).slice(0, 40);
+      const password = typeof body.password === 'string' ? body.password : '';
+      const fields = {};
+      if (!name) fields.name = 'REQUIRED';
+      if (!email || email.length > 254 || !EMAIL.test(email)) fields.email = 'INVALID';
+      if (password.length < 6 || password.length > 128) fields.password = 'TOO_SHORT';
+      if (Object.keys(fields).length) throw new HttpError(400, 'INVALID_INPUT', { fields });
+      const user = await store.createUser({
+        id: 'USR-' + crypto.randomBytes(6).toString('hex').toUpperCase(),
+        email, name, pwHash: hashPassword(password)
+      });
+      if (!user) throw new HttpError(409, 'EMAIL_EXISTS');
+      const token = crypto.randomBytes(24).toString('base64url');
+      await store.createSession(shaHex(token), user.id, new Date(Date.now() + SESSION_TTL_SEC * 1000).toISOString());
+      opt.log(`USER_SIGNUP id=${user.id}`);
+      return json(req, res, 201, { ok: true, user, rooms: [] }, { 'Set-Cookie': sessionCookieHeader(req, token, SESSION_TTL_SEC) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/auth/login') {
+      limitAuth(clientIp(req));
+      const body = await readJson(req, BODY_LIMIT);
+      const email = text(body.email).toLowerCase();
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (!email || !password) throw new HttpError(400, 'INVALID_INPUT');
+      const found = await store.getUserByEmail(email);
+      if (!found || !verifyPassword(password, found.pwHash)) throw new HttpError(401, 'INVALID_CREDENTIALS');
+      const token = crypto.randomBytes(24).toString('base64url');
+      await store.createSession(shaHex(token), found.id, new Date(Date.now() + SESSION_TTL_SEC * 1000).toISOString());
+      const user = { id: found.id, email: found.email, name: found.name, plan: found.plan, trialRoomsUsed: found.trialRoomsUsed, trialRoomsLimit: 1, createdAtIso: found.createdAtIso };
+      const rooms = await store.listUserRooms(found.id);
+      return json(req, res, 200, { ok: true, user, rooms }, { 'Set-Cookie': sessionCookieHeader(req, token, SESSION_TTL_SEC) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/auth/logout') {
+      const tok = readCookie(req, SESSION_COOKIE);
+      if (tok) await store.deleteSession(shaHex(tok));
+      return json(req, res, 200, { ok: true }, { 'Set-Cookie': sessionCookieHeader(req, '', 0) });
+    }
+    throw new HttpError(404, 'NOT_FOUND');
+  }
+
   async function handleRoomsApi(req, res, url) {
-    // POST /api/rooms — 새 실시간 클라우드 검수룸 생성
+    // POST /api/rooms — 새 실시간 클라우드 검수룸 생성 (에이전시 로그인 필수 · 무료 체험 계정당 1회)
     if (req.method === 'POST' && url.pathname === '/api/rooms') {
       limitRoomCreate(clientIp(req));
+      const user = await getSessionUser(req);
+      if (!user) throw new HttpError(401, 'AUTH_REQUIRED');
       const body = await readJson(req, ROOM_CREATE_BODY_LIMIT);
       if (!Core.validateState(body.state)) throw new HttpError(400, 'INVALID_STATE');
       const state = Core.clone(body.state);
@@ -285,9 +368,18 @@ function createServer(options) {
           ver.src = null;
         }
       }
+      const consumed = await store.consumeTrialRoom(user.id);
+      if (!consumed) {
+        const curUser = await store.getUserById(user.id);
+        const rooms = await store.listUserRooms(user.id);
+        return json(req, res, 402, { ok: false, error: 'TRIAL_LIMIT_REACHED', user: curUser, rooms });
+      }
       const created = await store.createRoom({ id: roomId, editKeyHash: shaHex(editKey), state, assets });
-      opt.log(`ROOM_NEW id=${roomId} versions=${Core.versionKeys(state).length} assets=${Object.keys(assets).length}`);
-      return json(req, res, 201, { ok: true, roomId, editKey, revision: created.revision, state: created.state });
+      await store.recordUserRoom({ roomId, userId: user.id, editKey, projectName: state.project.name });
+      const updatedUser = await store.getUserById(user.id);
+      const rooms = await store.listUserRooms(user.id);
+      opt.log(`ROOM_NEW id=${roomId} user=${user.id} versions=${Core.versionKeys(state).length} assets=${Object.keys(assets).length}`);
+      return json(req, res, 201, { ok: true, roomId, editKey, revision: created.revision, state: created.state, user: updatedUser, rooms });
     }
 
     // /api/rooms/:id/...
@@ -548,6 +640,7 @@ function createServer(options) {
   async function handleApi(req, res, url) {
     const route = req.method + ' ' + url.pathname;
     if (route === 'GET /api/health' || route === 'HEAD /api/health') return json(req, res, 200, { ok: true, status: 'healthy' });
+    if (url.pathname.startsWith('/api/auth/')) return handleAuthApi(req, res, url);
     if (url.pathname === '/api/rooms' || url.pathname.startsWith('/api/rooms/')) return handleRoomsApi(req, res, url);
     if (route === 'POST /api/figma/import') return handleFigmaImport(req, res);
     if (route === 'POST /api/waitlist') {

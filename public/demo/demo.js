@@ -73,6 +73,31 @@
     '실시간 클라우드 링크를 만들면 여러 노트북과 스마트폰(카톡)에서 가입 없이 동시에 접속해 핀·답글·화면 캡처·승인을 라이브로 동기화할 수 있습니다.': 'Create a live cloud link so laptops and phones can join with zero login and sync pins, replies, screen captures, and sign-off in real time.',
     '실시간 클라우드 룸이 활성화되어 있습니다. 아래 클라이언트 링크를 카톡·이메일로 전달하면 가입 없이 바로 검수할 수 있습니다.': 'This live cloud room is active. Share the client guest link below so reviewers can join with zero login.',
     '링크는 14일간 유지되며, 클라이언트 링크에서는 디자이너 핀 수정·삭제와 잠금 해제가 자동 차단됩니다.': 'Links stay active for 14 days. Guest links automatically block deleting designer pins or unlocking approvals.',
+    '에이전시 계정 로그인 후 실전 클라우드 룸 1회를 무료로 생성할 수 있습니다. 클라이언트 링크는 가입 없이 14일간 유지되며, 타인 핀 수정·삭제와 잠금 해제가 자동 차단됩니다.': 'Sign in to create 1 free live cloud room. Client links need no login, stay active for 14 days, and block editing/deleting others’ pins.',
+    '무료 실전 체험 1회를 사용해 실시간 클라우드 룸을 생성합니다. 클라이언트 링크는 가입 없이 14일간 유지됩니다.': 'Uses your 1 free live cloud room trial. Client links require no login and stay active for 14 days.',
+    '무료 실전 체험 1회를 모두 사용했습니다. 기존 체험 룸을 이어서 쓰거나 유료 플랜을 신청해 주세요.': 'You have used your 1 free live room trial. Reopen your trial room or upgrade to a paid plan.',
+    '시안체크 로그인 · 무료 체험 1회': 'Sign in · 1 free live trial',
+    '가입 시 설정한 이름이 자동 고정되어 채팅처럼 Enter로 바로 핀 피드백을 남기고, 실시간 클라우드 룸 1회를 무료로 생성할 수 있습니다.': 'Your display name stays saved so you can drop pins and press Enter like chat, plus create 1 free live cloud room.',
+    '계정 방식': 'Account mode', '무료 가입 (1회 체험)': 'Sign up (1 free trial)', '로그인': 'Log in', '로그아웃': 'Log out',
+    '표시 이름': 'Display name', '(필수 · 핀 작성자로 자동 고정)': '(required · auto-saved as pin author)',
+    '업무용 이메일': 'Work email', '비밀번호': 'Password', '(6자 이상)': '(6+ characters)', '6자 이상 입력': 'At least 6 characters',
+    '무료 체험 시작': 'Start free trial', '내 실시간 클라우드 룸': 'My live cloud rooms',
+    '무료 실전 클라우드 룸 1회 사용 가능': '1 free live cloud room available',
+    '무료 실전 체험 1회 사용 완료 · 유료 플랜 전환 가능': '1 free trial used · Ready to upgrade',
+    '표시 이름을 입력해 주세요.': 'Enter your display name.',
+    '비밀번호는 6자 이상 입력해 주세요.': 'Password must be at least 6 characters.',
+    '이미 가입된 이메일입니다. 로그인 탭을 이용해 주세요.': 'This email is already registered. Switch to Log in.',
+    '이메일 또는 비밀번호가 올바르지 않습니다.': 'Invalid email or password.',
+    '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.': 'Too many attempts. Try again shortly.',
+    '계정 처리에 실패했습니다. 입력 정보를 확인해 주세요.': 'Could not sign in. Please check your details.',
+    '네트워크 오류로 처리하지 못했습니다. 다시 시도해 주세요.': 'Network error. Please try again.',
+    '가입이 완료되었습니다. 무료 체험 1회로 바로 시작할 수 있습니다.': 'Account created! Your 1 free live room trial is ready.',
+    '로그인했습니다.': 'Signed in.', '로그아웃했습니다.': 'Signed out.',
+    '무료 실전 체험 1회를 모두 사용했습니다': 'You’ve used your 1 free live trial',
+    '2건째 실시간 클라우드 프로젝트부터는 Solo(월 14,000원) 또는 Studio Team(월 29,000원 · 팀원 무제한) 플랜으로 이용하실 수 있습니다.': 'To create a 2nd live cloud room, upgrade to Solo ($12/mo) or Studio Team ($24/mo · unlimited seats).',
+    '진행 중인 무료 체험 룸 다시 열기': 'Reopen your active trial room',
+    '현재 결제 없이 14일 유료 플랜 전환 신청만 접수 중이며, 신청 즉시 추가 체험 슬롯을 안내해 드립니다.': 'No payment is collected yet — submit an upgrade request and we’ll unlock additional rooms for your 14-day trial.',
+    '요금 비교': 'View pricing', '유료 플랜 시작하기 →': 'Upgrade plan →',
     '클라이언트 화면 미리보기': 'Preview client view', '실시간 클라우드 링크 만들기': 'Create live cloud link', '클라우드 룸 생성 중…': 'Creating live room…',
     '클라이언트 공유 링크': 'Client guest link', '(비회원·카톡 모바일 전달용 · 타인 핀 삭제 불가)': '(no login · mobile-ready · cannot delete others’ pins)',
     '안내 문구 복사': 'Copy invite', '클라이언트 안내 문구와 링크를 복사했습니다.': 'Client invite message and link copied.',
@@ -136,9 +161,9 @@
     '올린 이미지가 이 탭에만 저장됩니다. 이미지까지 보관하려면 JSON으로 백업해 주세요.': 'Your images are kept in this tab only. Export a JSON backup to keep them.',
     '핀 {n}': 'Pin {n}', '핀 {n} 시안에서 보기': 'Show pin {n} on the design', '핀 {n} 수정': 'Edit pin {n}', '핀 {n} 다시 열기': 'Reopen pin {n}', '핀 {n} 반영 완료': 'Resolve pin {n}', '핀 {n} 삭제': 'Delete pin {n}', '핀 {n} 요청 내용 수정': 'Edit request for pin {n}', '핀 {n} 답글 내용': 'Reply to pin {n}',
     '새 수정 핀': 'New pin', '작성자 이름': 'Your name', '예: 홍길동 팀장': 'e.g. Alex Rivera', '역할': 'Role', '유형': 'Type', '클라이언트': 'Client', '디자이너': 'Designer', '요청 내용': 'Request',
-    '수정 요청 내용을 입력하세요 (Ctrl+Enter 등록)': 'Describe the requested change (Ctrl+Enter to post)', '수정 요청 내용을 입력하세요': 'Describe the requested change', 'Ctrl+Enter로 빠른 등록': 'Post with Ctrl+Enter',
+    '수정 요청 내용을 입력하세요 (Ctrl+Enter 등록)': 'Describe the requested change (Ctrl+Enter to post)', '의견 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)': 'Type feedback and press Enter to post (Shift+Enter for new line)', '수정 요청 내용을 입력하세요': 'Describe the requested change', 'Ctrl+Enter로 빠른 등록': 'Post with Ctrl+Enter', 'Enter로 바로 등록': 'Press Enter to post',
     '취소': 'Cancel', '등록': 'Post', '저장': 'Save', '수정': 'Edit', '삭제': 'Delete', '되돌리기': 'Undo', '닫기': 'Close', '열기': 'Open', '다시 열기': 'Reopen', '잠금됨': 'Locked', '(수정됨)': '(edited)', '핀 삭제': 'Delete pin',
-    '유형 {v}': 'Type: {v}', '답글 {n}': 'Replies {n}', '답글 달기': 'Write a reply', '변경': 'Change', '답글 작성자': 'Reply author', '작성자 {name}': 'Replying as {name}', '작성자 변경': 'Change', '답글을 남기세요 (Ctrl+Enter 등록)': 'Write a reply (Ctrl+Enter to post)', '답글을 남기세요': 'Write a reply', '답글 등록': 'Reply',
+    '유형 {v}': 'Type: {v}', '답글 {n}': 'Replies {n}', '답글 달기': 'Write a reply', '변경': 'Change', '답글 작성자': 'Reply author', '작성자 {name}': 'Replying as {name}', '작성자 변경': 'Change', '답글을 남기세요 (Ctrl+Enter 등록)': 'Write a reply (Ctrl+Enter to post)', '답글 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)': 'Write a reply and press Enter to post (Shift+Enter for new line)', '답글을 남기세요': 'Write a reply', '답글 등록': 'Reply',
     '핀 위치 조정': 'Adjust position', '위치 조정 중': 'Adjusting', 'Enter 저장': 'Enter to save', '클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소': 'Click canvas or use arrows (Shift 5%) · Esc to cancel',
     '핀 {n}을 등록했습니다.': 'Pin {n} added.', '핀 {n}를 등록했습니다.': 'Pin {n} added.',
     '핀 {n}을 등록했습니다. (검색·필터를 해제해 새 핀을 표시했습니다)': 'Pin {n} added (search/filter cleared so you can see it).',
@@ -227,7 +252,7 @@
     '클라이언트 링크 공유': 'Share client review link',
     '현재 체험판은 시안이 브라우저 로컬에만 저장되므로, 아래 링크로 클라이언트 전용 화면을 미리 보거나 14일 무료 체험에서 실제 비회원 클라우드 링크를 발급받을 수 있습니다.': 'This sandbox keeps designs locally in your browser. Copy the preview link below to inspect Client View, or join the 14-day free trial for live hosted client links (with password & expiry).',
     '클라이언트 미리보기 링크 복사': 'Copy client preview link', '클라이언트 보기 바로 열기': 'Open Client view now', '클라이언트 미리보기 링크를 복사했습니다.': 'Client preview link copied.',
-    '키보드 단축키': 'Keyboard shortcuts', '핀 찍기 모드': 'Pin mode', '화면 이동(패닝) 모드': 'Pan mode', '임시 패닝': 'Hold to pan', '전체 맞춤': 'Fit design', '원본 크기 (100%)': 'Actual size (100%)', '확대 / 축소': 'Zoom in / out', '빠른 핀·답글 등록': 'Quick submit pin / reply', '모달·작성 취소': 'Close modal / cancel',
+    '키보드 단축키': 'Keyboard shortcuts', '핀 찍기 모드': 'Pin mode', '화면 이동(패닝) 모드': 'Pan mode', '임시 패닝': 'Hold to pan', '전체 맞춤': 'Fit design', '원본 크기 (100%)': 'Actual size (100%)', '확대 / 축소': 'Zoom in / out', '빠른 핀·답글 등록': 'Quick submit pin / reply', '빠른 핀·답글 등록 (Shift+Enter 줄바꿈)': 'Instant post pin / reply (Shift+Enter for new line)', '모달·작성 취소': 'Close modal / cancel',
 
     '카톡·이메일용 검수 요약을 복사했습니다.': 'Review summary copied.', '클라이언트 검토 모드로 전환했습니다. (기본 역할: 클라이언트)': 'Switched to client view. (Role locked to Client)', '에이전시 모드로 돌아왔습니다.': 'Back to agency view.',
     '수정 내역 CSV를 내려받았습니다.': 'Revision log downloaded as CSV.', '수정 내역 0건을 내려받았습니다.': 'Downloaded an empty revision log.', 'CSV를 만들지 못했습니다. 다시 시도해 주세요.': 'Couldn’t create the CSV. Please try again.',
@@ -288,7 +313,7 @@
 
   // ---------- 화면에 적용 ----------
   const ATTRS = ['aria-label', 'title', 'placeholder', 'alt'];
-  const USER_TEXT = '#headerProject, #metaProject, .card .body, .reply .body, .pin-tip, .pitem-name, .pitem-meta, .ps-sub, #pricingModal, .demo-bar';
+  const USER_TEXT = '#headerProject, #metaProject, .card .body, .reply .body, .pin-tip, .pitem-name, .pitem-meta, .ps-sub, #pricingModal, .demo-bar, #authProfileName, .auth-room-item span';
   function setText(node) {
     const el = node.parentElement;
     if (!HANGUL.test(node.data) || !el || el.classList.contains('who') || el.closest(USER_TEXT)) return;

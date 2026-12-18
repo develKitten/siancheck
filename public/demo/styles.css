@@ -433,6 +433,12 @@ kbd { display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 700
 .room-nf-card h1 { margin: 0 0 8px; font-size: 18px; line-height: 26px; color: var(--ink); }
 .room-nf-card p { margin: 0 0 18px; font-size: 13px; line-height: 20px; color: var(--sub); }
 .room-nf-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.auth-profile-card { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); margin-bottom: 12px; }
+.auth-profile-name { margin: 0 0 2px; font-size: 14px; font-weight: 800; color: var(--ink); }
+.auth-profile-meta { margin: 0; font-size: 12px; color: var(--sub); }
+.auth-room-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.auth-room-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-size: 12px; }
+.auth-room-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .mobile-tabs { display: none; }
 
 /* 토스트: 캔버스 좌하단(툴바 위)에 띄워 시안 중앙 핀과 우측 패널 액션 버튼을 가리지 않는다 */

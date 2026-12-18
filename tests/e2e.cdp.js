@@ -422,13 +422,28 @@ async function run(base, app, newPage) {
   await P.ready(); await sleep(700);
   check('demo-back', '체험 안내 바의 링크가 같은 언어의 사전신청 폼으로 복귀', await P.eval(`(()=>{const r=document.querySelector('#trialForm').getBoundingClientRect();return document.documentElement.lang==='ko'&&r.top>=0&&r.top<innerHeight})()`));
 
-  // 멀티 브라우저 실시간 클라우드 룸 동기화(SSE): 노트북 A 생성 -> 노트북 B 게스트 핀 추가 -> 노트북 A 무새로고침 실시간 수신
+  // 멀티 브라우저 실시간 클라우드 룸 동기화(SSE) + 로그인 게이트 + 채팅형 Enter 즉시 등록 + 2회차 Paywall 검증
   await P.goto(base + '/demo?lang=en');
   await P.click('#shareBtn');
   await P.click('#shareCreateLiveBtn');
-  await P.wait(`!document.querySelector('#shareLivePane').hidden && document.querySelector('#shareClientUrl').value.includes('/r/')`, '클라우드 룸 생성');
+  await P.wait(`!document.querySelector('#authModal').hidden`, '비로그인 시 가입/로그인 모달 자동 오픈');
+  await inspect('auth-modal', 'en');
+  await P.type('#authName', 'Studio Lead');
+  await P.type('#authEmail', 'lead@studio.example');
+  await P.type('#authPassword', 'secret123');
+  await P.click('#authSubmitBtn');
+  await P.wait(`!document.querySelector('#shareLivePane').hidden && document.querySelector('#shareClientUrl').value.includes('/r/')`, '가입 후 무료 1회 클라우드 룸 자동 생성');
   const liveClientUrl = await P.eval(`document.querySelector('#shareClientUrl').value`);
   await P.click('#shareLivePane [data-close]');
+  // 로그인 후 이름 자동 고정 + Enter 키 즉시 핀 등록 확인
+  const pFrame = await P.eval(`(()=>{const r=document.querySelector('.frame .imgbox').getBoundingClientRect();return [r.x+r.width*.4,Math.max(r.y,0)+180]})()`);
+  await P.clickAt(...pFrame);
+  await P.wait(`document.querySelector('#cBody')`, '로그인 사용자 핀 작성창');
+  const noAuthorInput = await P.eval(`!document.querySelector('#cAuthor') && document.activeElement && document.activeElement.id === 'cBody'`);
+  await P.type('#cBody', 'Chat enter instant pin');
+  await P.eval(`document.querySelector('#cBody').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await P.wait(`window.__siancheck.state.pins.some(p=>p.body==='Chat enter instant pin' && p.author==='Studio Lead')`, 'Enter 즉시 핀 등록');
+  check('demo-chat-enter', '로그인 후 이름 입력 없이 핀 클릭 즉시 본문 포커스 + Enter 바로 등록', noAuthorInput);
   const G = await newPage('en-US');
   await G.goto(liveClientUrl);
   await G.wait(`window.__siancheck && window.__siancheck.room && window.__siancheck.room.id`, '게스트 룸 로드');
@@ -441,6 +456,15 @@ async function run(base, app, newPage) {
   await G.click('#composerSubmit');
   await P.wait(`window.__siancheck.state.pins.some(p=>p.body==='Live sync from another laptop')`, 'SSE 실시간 동기화 수신', 10000);
   check('demo-live-sync', '서로 다른 브라우저(노트북 A↔B) 간 실시간 클라우드 공유·SSE 동기화 및 게스트 권한 격리 정상', gInfo.guest && gInfo.noExit && gInfo.live, gInfo);
+  // 2회차 라이브 룸 생성 시도 시 무료 체험 완료 업그레이드 모달(#paywallModal) 노출 확인
+  await P.goto(base + '/demo?lang=en');
+  await P.wait(`window.__siancheck && window.__siancheck.auth && window.__siancheck.auth.user`, '세션 유지 확인');
+  await P.click('#shareBtn');
+  await P.click('#shareCreateLiveBtn');
+  await P.wait(`!document.querySelector('#paywallModal').hidden`, '2회차 업그레이드 모달 오픈');
+  await inspect('paywall-modal', 'en');
+  check('demo-trial-paywall', '무료 체험 1회 소진 후 2회차 클라우드 룸 생성 시 업그레이드 벽 노출', await P.eval(`!document.querySelector('#paywallModal').hidden && document.querySelectorAll('#paywallRoomList .auth-room-item').length === 1`));
+  await P.click('#paywallModal [data-close]');
 
   // ---------- 계측과 콘솔 ----------
   const sum = await app.store.summary();
