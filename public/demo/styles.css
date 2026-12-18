@@ -425,7 +425,7 @@ kbd { display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 700
 .conflict-box { padding: 10px 12px; border: 1px solid #F59E0B; background: #FFFBEB; border-radius: 8px; font-size: 12px; line-height: 17px; color: #78350F; display: grid; gap: 6px; }
 .conflict-box strong { color: #92400E; }
 .conflict-preview { padding: 6px 8px; background: #fff; border: 1px solid #FDE68A; border-radius: 5px; white-space: pre-wrap; color: var(--text); font-size: 12px; }
-.deleted-draft-box { margin: 10px 12px; padding: 10px 12px; border: 1px solid #FECACA; background: #FEF2F2; border-radius: 8px; font-size: 12px; color: #991B1B; display: grid; gap: 6px; }
+.deleted-draft-box { position: sticky; top: 8px; z-index: 20; margin: 10px 12px; padding: 10px 12px; border: 1px solid #FECACA; background: #FEF2F2; border-radius: 8px; font-size: 12px; color: #991B1B; display: grid; gap: 6px; box-shadow: 0 8px 20px rgba(15,23,42,.12); }
 .mobile-adjust-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 10px 0; padding: 8px 12px; border-radius: 10px; background: #1E293B; color: #fff; font-size: 12px; font-weight: 600; }
 .mobile-adjust-bar .btn-outline { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.35); }
 .room-not-found { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--canvas); }
@@ -543,6 +543,7 @@ kbd { display: inline-block; padding: 2px 6px; font-size: 11px; font-weight: 700
   .search-wrap { max-width: none; }
   .panel-body { overflow: visible; }
   .card { padding-left: 12px; padding-right: 12px; scroll-margin-top: 148px; }
+  .deleted-draft-box { position: fixed; left: 10px; right: 10px; top: auto; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 36; margin: 0; max-height: 44dvh; overflow-y: auto; box-shadow: 0 14px 32px rgba(15,23,42,.24); }
   .composer { margin: 10px; padding: 14px 12px; scroll-margin-top: 148px; }
   .composer input, .composer textarea, .card input, .card textarea { scroll-margin-top: 148px; }
   .panel-foot { padding: 0 10px; } .lock-note { padding: 8px 10px; }

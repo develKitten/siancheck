@@ -275,6 +275,21 @@
     }
     return null;
   }
+  function deletedDraftKey() { return 'siancheck.delDraft.' + (room.id || (state && state.project && state.project.id) || 'local'); }
+  function saveDeletedDraft(d) {
+    try {
+      if (d && d.body) sessionStorage.setItem(deletedDraftKey(), JSON.stringify(d));
+      else sessionStorage.removeItem(deletedDraftKey());
+    } catch (e) {}
+  }
+  function loadDeletedDraft() {
+    try {
+      const raw = sessionStorage.getItem(deletedDraftKey());
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      return (d && typeof d.body === 'string' && d.body.trim()) ? d : null;
+    } catch (e) { return null; }
+  }
   function applyRemoteState(nextState, nextRev, notify) {
     if (nextRev && nextRev <= room.revision) return;
     const prevState = booted ? state : null;
@@ -287,15 +302,19 @@
     if (C.isVersionId(ui.view) && !keys.includes(ui.view)) ui.view = keys[keys.length - 1];
     ensureComparePair();
     if (!booted) return;
+    let deletedDraftJustCreated = false;
     if (ui.editingPin && !C.findPin(state, ui.editingPin.id)) {
       const oldPin = prevState ? C.findPin(prevState, ui.editingPin.id) : null;
-      ui.deletedDraft = { number: oldPin ? oldPin.number : '', body: ui.editingPin.body };
+      ui.deletedDraft = { pinId: ui.editingPin.id, number: oldPin ? oldPin.number : '', body: ui.editingPin.body };
+      saveDeletedDraft(ui.deletedDraft);
       delete ui.editDrafts[ui.editingPin.id];
       ui.editingPin = null;
+      deletedDraftJustCreated = true;
     }
     const diff = notify ? diffRemoteUpdate(prevState, nextState) : null;
     loadImages().then(() => {
       render();
+      if (deletedDraftJustCreated) focusKey('deleted-draft-copy');
       if ($('#approveModal') && !$('#approveModal').hidden) {
         const checkedRadio = document.querySelector('input[name="apVersion"]:checked');
         const apVer = checkedRadio ? checkedRadio.value : 'v2';
@@ -1103,6 +1122,26 @@
     if (cr.top < pr.top + 4) pb.scrollTop += cr.top - pr.top - 8;
     else if (cr.bottom > pr.bottom - 8) pb.scrollTop += cr.bottom - pr.bottom + 14;
   }
+  function buildPinHash(p) {
+    if (!p) return '';
+    if (room.id) return '#v=' + encodeURIComponent(p.version) + '&pin=' + encodeURIComponent(p.id);
+    return '#p=' + encodeURIComponent(state.project.id) + '&v=' + encodeURIComponent(p.version) + '&pin=' + encodeURIComponent(p.id);
+  }
+  function syncPinHash(p) {
+    try {
+      const next = p ? (location.pathname + location.search + buildPinHash(p)) : (location.pathname + location.search);
+      history.replaceState(null, '', next);
+    } catch (e) {}
+  }
+  function parsePinHash() {
+    const raw = (location.hash || '').replace(/^#/, '');
+    if (!raw) return null;
+    if (/^pin=[A-Za-z0-9_-]+$/.test(raw)) return { projectId: null, version: null, pinId: decodeURIComponent(raw.slice(4)) };
+    const sp = new URLSearchParams(raw);
+    const pinId = sp.get('pin');
+    if (!pinId) return null;
+    return { projectId: sp.get('p') || null, version: sp.get('v') || null, pinId };
+  }
   function selectPin(id, from) {
     const p = C.findPin(state, id); if (!p) return;
     ui.selected = id;
@@ -1110,7 +1149,7 @@
     if (from === 'badge' && !ui.showPins) ui.showPins = true;
     if (ui.adjusting && ui.adjusting.id !== id) ui.adjusting = null;
     saveViewContext();
-    try { history.replaceState(null, '', location.pathname + location.search + '#pin=' + encodeURIComponent(id)); } catch (e) {}
+    syncPinHash(p);
     if (ui.view === 'slider') {
       const fr = document.querySelector('.frame[data-mode="slider"]');
       if (fr && fr._boxes[p.version]) {
@@ -1202,7 +1241,7 @@
       ui.search = '';
     }
     saveViewContext();
-    try { history.replaceState(null, '', location.pathname + location.search + '#pin=' + encodeURIComponent(pin.id)); } catch (e) {}
+    syncPinHash(pin);
     save(); render();
     const newCard = document.getElementById('card-' + pin.id);
     if (newCard) requestAnimationFrame(() => ensureCardVisible(newCard));
@@ -1213,7 +1252,15 @@
   function composerEl() {
     const d = ui.draft; if (!d || d.placing) return null;
     const err = ui.composerErr;
-    const set = k => e => { ui.composer[k] = e.target.value; };
+    const set = k => e => {
+      ui.composer[k] = e.target.value;
+      if (k === 'author' && ui.composerErr.author && !C.isBlank(e.target.value)) {
+        delete ui.composerErr.author;
+        e.target.removeAttribute('aria-invalid');
+        const errEl = document.getElementById('cAuthorErr');
+        if (errEl) errEl.textContent = '';
+      }
+    };
     const radio = (name, value, label, key, dis) => h('label', { class: 'radio' },
       h('input', { type: 'radio', name, value, checked: ui.composer[key] === value, disabled: !!dis, onchange: () => { ui.composer[key] = value; } }), label);
     const compactAuthor = !!ui.me && !ui.editComposerAuthor && !err.author;
@@ -1243,6 +1290,12 @@
           oninput: e => {
             ui.composer.body = e.target.value;
             const cnt = C.countGraphemes(ui.composer.body.trim());
+            if (ui.composerErr.body && !C.isBlank(ui.composer.body) && cnt <= C.MAX_BODY_LEN) {
+              delete ui.composerErr.body;
+              e.target.removeAttribute('aria-invalid');
+              const errEl = document.getElementById('cBodyErr');
+              if (errEl) errEl.textContent = '';
+            }
             const cc = document.getElementById('cBodyCount');
             if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''); }
           },
@@ -1324,7 +1377,7 @@
         const snapPin = C.clone(p);
         const origIdx = state.pins.findIndex(x => x.id === p.id);
         const finish = () => {
-          if (ui.selected === p.id) ui.selected = null;
+          if (ui.selected === p.id) { ui.selected = null; syncPinHash(null); }
           render();
           const next = before[i + 1] || before[i - 1];
           focusKey(next ? 'open-' + next : 'filter-' + ui.filter);
@@ -1395,10 +1448,12 @@
         return;
       }
       if (m.conflict === 'CONFLICT_PIN_DELETED') {
-        ui.deletedDraft = { number: p.number, body: ui.editingPin.body };
+        ui.deletedDraft = { pinId: p.id, number: p.number, body: ui.editingPin.body };
+        saveDeletedDraft(ui.deletedDraft);
         delete ui.editDrafts[p.id];
         ui.editingPin = null;
         render();
+        focusKey('deleted-draft-copy');
         return;
       }
     } else {
@@ -1523,6 +1578,10 @@
         compare ? h('span', { class: 'chip-sub num' }, C.LABEL.version[p.version]) : null,
         h('span', { class: 'card-actions' },
           h('span', { class: 'chip-sub num lnk-like' }, '답글 ' + p.replies.length),
+          open ? h('button', {
+            type: 'button', class: 'lnk', 'data-key': 'copy-link-' + p.id, 'aria-label': '핀 ' + p.number + ' 링크 복사',
+            onclick: () => copyText(location.origin + location.pathname + location.search + buildPinHash(p)).then(() => announce('핀 #' + p.number + ' 링크를 복사했습니다.'))
+          }, '링크') : null,
           editable ? h('button', { type: 'button', class: 'lnk', 'data-key': 'edit-' + p.id, 'aria-label': '핀 ' + p.number + ' 수정', onclick: () => startEditPin(p) }, '수정') : null,
           editable ? h('button', { type: 'button', class: 'lnk', 'data-key': 'toggle-' + p.id, 'aria-label': '핀 ' + p.number + (p.status === 'resolved' ? ' 다시 열기' : ' 반영 완료'), onclick: () => toggleStatus(p) }, p.status === 'resolved' ? '다시 열기' : '반영 완료') : null,
           editable ? h('button', { type: 'button', class: 'ico-del', 'data-key': 'del-' + p.id, 'aria-label': '핀 ' + p.number + ' 삭제', title: '핀 삭제', onclick: e => askDelete(p, e.currentTarget) }) : null,
@@ -1547,6 +1606,12 @@
             oninput: e => {
               ep.body = e.target.value; ui.editDrafts[p.id] = { body: ep.body, priority: ep.priority };
               const cnt = C.countGraphemes(ep.body.trim());
+              if (ep.err && !C.isBlank(ep.body) && cnt <= C.MAX_BODY_LEN) {
+                ep.err = '';
+                e.target.removeAttribute('aria-invalid');
+                const errEl = e.target.parentElement && e.target.parentElement.querySelector('.field-error');
+                if (errEl) errEl.textContent = '';
+              }
               const cc = document.getElementById('epCount-' + p.id);
               if (cc) { cc.hidden = cnt < 1800; cc.classList.toggle('over', cnt > C.MAX_BODY_LEN); cc.textContent = cnt.toLocaleString() + ' / ' + C.MAX_BODY_LEN.toLocaleString() + (cnt > C.MAX_BODY_LEN ? ' (+' + (cnt - C.MAX_BODY_LEN).toLocaleString() + ')' : ''); }
             },
@@ -1574,7 +1639,15 @@
           const rf = h('form', { class: 'edit-reply-form', novalidate: true, onsubmit: e => submitEditReply(e, p, r) },
             h('textarea', {
               rows: '2', 'data-key': 'edit-reply-' + r.id, value: er.body,
-              oninput: e => { er.body = e.target.value; },
+              oninput: e => {
+                er.body = e.target.value;
+                if (er.err && !C.isBlank(er.body) && C.countGraphemes(er.body.trim()) <= C.MAX_BODY_LEN) {
+                  er.err = '';
+                  e.target.removeAttribute('aria-invalid');
+                  const errEl = e.target.parentElement && e.target.parentElement.querySelector('.field-error');
+                  if (errEl) errEl.textContent = '';
+                }
+              },
               onkeydown: e => {
                 if (isChatEnter(e)) { e.preventDefault(); rf.requestSubmit(); }
                 else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ui.editingReply = null; render(); focusKey('open-' + p.id); }
@@ -1605,7 +1678,19 @@
           if (!ui.me) {
             const curRole = ui.clientMode ? 'client' : (ui.replyMe.role || defaultRole());
             form.append(h('div', { class: 'reply-row' },
-              h('input', { type: 'text', 'data-key': 'r-author-' + p.id, id: 'rAuthor-' + p.id, placeholder: '답글 작성자', 'aria-label': '답글 작성자', maxlength: '40', value: ui.replyMe.author || '', oninput: e => { ui.replyMe.author = e.target.value; }, 'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'rAuthorErr-' + p.id : null }),
+              h('input', {
+                type: 'text', 'data-key': 'r-author-' + p.id, id: 'rAuthor-' + p.id, placeholder: '답글 작성자', 'aria-label': '답글 작성자', maxlength: '40', value: ui.replyMe.author || '',
+                oninput: e => {
+                  ui.replyMe.author = e.target.value;
+                  if (ui.replyErr[p.id] && ui.replyErr[p.id].author && !C.isBlank(e.target.value)) {
+                    delete ui.replyErr[p.id].author;
+                    e.target.removeAttribute('aria-invalid');
+                    const errEl = document.getElementById('rAuthorErr-' + p.id);
+                    if (errEl) errEl.textContent = '';
+                  }
+                },
+                'aria-invalid': err.author ? 'true' : null, 'aria-describedby': err.author ? 'rAuthorErr-' + p.id : null
+              }),
               ui.clientMode ? null : h('select', { 'aria-label': '역할', class: 'role-select', onchange: e => { ui.replyMe.role = e.target.value; } },
                 h('option', { value: 'designer', selected: curRole === 'designer' }, '디자이너'),
                 h('option', { value: 'client', selected: curRole === 'client' }, '클라이언트'))),
@@ -1617,7 +1702,16 @@
           form.append(h('div', { class: 'reply-row' },
             h('textarea', {
               rows: '1', 'data-key': 'reply-' + p.id, placeholder: isMobile() ? '답글을 남기세요' : '답글 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)', 'aria-label': '핀 ' + p.number + ' 답글 내용',
-              value: ui.replyDraft[p.id] || '', oninput: e => { ui.replyDraft[p.id] = e.target.value; },
+              value: ui.replyDraft[p.id] || '',
+              oninput: e => {
+                ui.replyDraft[p.id] = e.target.value;
+                if (ui.replyErr[p.id] && ui.replyErr[p.id].body && !C.isBlank(e.target.value) && C.countGraphemes(e.target.value.trim()) <= C.MAX_BODY_LEN) {
+                  delete ui.replyErr[p.id].body;
+                  e.target.removeAttribute('aria-invalid');
+                  const errEl = document.getElementById('rErr-' + p.id);
+                  if (errEl) errEl.textContent = '';
+                }
+              },
               onkeydown: e => { if (isChatEnter(e)) { e.preventDefault(); form.requestSubmit(); } },
               'aria-invalid': err.body ? 'true' : null, 'aria-describedby': err.body ? 'rErr-' + p.id : null
             }),
@@ -1625,17 +1719,17 @@
             h('p', { class: 'field-error', id: 'rErr-' + p.id }, err.body || ''));
           thread.append(form);
           if (editable) {
-            const adjBtn = h('button', { type: 'button', class: 'lnk adjust', 'data-key': 'adjust-' + p.id, onclick: () => startAdjust(p), 'aria-describedby': 'adjHelp-' + p.id }, adj ? '위치 조정 중 · Enter 저장' : '핀 위치 조정');
+            const adjBtn = h('button', { type: 'button', class: 'lnk adjust', 'data-key': 'adjust-' + p.id, onclick: () => startAdjust(p), 'aria-describedby': 'adjHelp-' + p.id }, adj ? (isMobile() ? '위치 조정 중' : '위치 조정 중 · Enter 저장') : '핀 위치 조정');
             adjBtn.addEventListener('keydown', e => adjustKey(e, p));
-            thread.append(h('div', null, adjBtn, h('span', { class: 'chip-sub', id: 'adjHelp-' + p.id }, adj ? ' 클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소' : '')));
+            thread.append(h('div', null, adjBtn, h('span', { class: 'chip-sub', id: 'adjHelp-' + p.id }, adj ? (isMobile() ? ' 시안에서 이동할 위치를 탭하세요' : ' 클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소') : '')));
           }
         } else {
           const inlineBar = h('div', { class: 'thread-inline-bar' },
             h('button', { type: 'button', class: 'lnk lnk-pill', 'data-key': 'open-reply-' + p.id, onclick: () => { ui.replyOpen = p.id; render(); focusKey(ui.me ? 'reply-' + p.id : 'r-author-' + p.id); } }, '답글 달기'));
           if (editable) {
-            const adjBtn = h('button', { type: 'button', class: 'lnk', 'data-key': 'adjust-' + p.id, onclick: () => startAdjust(p), 'aria-describedby': 'adjHelp-' + p.id }, adj ? '위치 조정 중 · Enter 저장' : '핀 위치 조정');
+            const adjBtn = h('button', { type: 'button', class: 'lnk', 'data-key': 'adjust-' + p.id, onclick: () => startAdjust(p), 'aria-describedby': 'adjHelp-' + p.id }, adj ? (isMobile() ? '위치 조정 중' : '위치 조정 중 · Enter 저장') : '핀 위치 조정');
             adjBtn.addEventListener('keydown', e => adjustKey(e, p));
-            inlineBar.append(adjBtn, h('span', { class: 'chip-sub', id: 'adjHelp-' + p.id }, adj ? ' 클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소' : ''));
+            inlineBar.append(adjBtn, h('span', { class: 'chip-sub', id: 'adjHelp-' + p.id }, adj ? (isMobile() ? ' 시안에서 이동할 위치를 탭하세요' : ' 클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소') : ''));
           }
           thread.append(inlineBar);
         }
@@ -1668,12 +1762,25 @@
     $('#pinSearchClear').hidden = !ui.search;
     const ch = $('#composerHost'); ch.textContent = '';
     if (ui.deletedDraft) {
+      const restoredPin = ui.deletedDraft.pinId ? C.findPin(state, ui.deletedDraft.pinId) : null;
       ch.append(h('div', { class: 'deleted-draft-box', role: 'alert' },
         h('strong', null, '다른 참여자가 편집 중이던 핀을 삭제했습니다. 작성하던 초안을 복사해 보존할 수 있습니다.'),
         h('div', { class: 'conflict-preview' }, ui.deletedDraft.body),
         h('div', { class: 'composer-actions' },
-          h('button', { type: 'button', class: 'btn btn-outline btn-sm', onclick: () => copyText(ui.deletedDraft.body).then(() => announce('작성 중이던 초안을 복사했습니다.')) }, '초안 복사'),
-          h('button', { type: 'button', class: 'btn btn-ink btn-sm', onclick: () => { ui.deletedDraft = null; renderPanel(); } }, '닫기'))));
+          restoredPin && canEditPin(restoredPin) ? h('button', {
+            type: 'button', class: 'btn btn-outline btn-sm', 'data-key': 'deleted-draft-restore',
+            onclick: () => {
+              const savedText = ui.deletedDraft.body;
+              ui.editDrafts[restoredPin.id] = { body: savedText, priority: restoredPin.priority };
+              ui.deletedDraft = null;
+              saveDeletedDraft(null);
+              if (C.isVersionId(ui.view) && ui.view !== restoredPin.version) ui.view = restoredPin.version;
+              startEditPin(restoredPin);
+              announce('작성 중이던 초안을 복구된 핀 편집창에 불러왔습니다.');
+            }
+          }, '복구된 핀에 초안 불러오기') : null,
+          h('button', { type: 'button', class: 'btn btn-outline btn-sm', 'data-key': 'deleted-draft-copy', onclick: () => copyText(ui.deletedDraft.body).then(() => announce('작성 중이던 초안을 복사했습니다.')) }, '초안 복사'),
+          h('button', { type: 'button', class: 'btn btn-ink btn-sm', onclick: () => { ui.deletedDraft = null; saveDeletedDraft(null); renderPanel(); } }, '닫기'))));
     }
     const comp = composerEl(); if (comp) ch.append(comp);
     const list = $('#pinList'); list.textContent = '';
@@ -1839,7 +1946,7 @@
     const scrollRatioY = keepRatio && prevMaxY > 0 ? (sc.scrollTop / prevMaxY) : null;
     ui.view = v; ui.scaleMode = 'auto'; ui.scale = null; ui.adjusting = null;
     const scope = C.pinsInScope(state.pins, v).map(p => p.id);
-    if (ui.selected && !scope.includes(ui.selected)) ui.selected = null;
+    if (ui.selected && !scope.includes(ui.selected)) { ui.selected = null; syncPinHash(null); }
     if (ui.draft && v !== 'slider' && v !== 'side' && ui.draft.version !== v) ui.draft = null;
     saveViewContext();
     render();
@@ -2039,6 +2146,7 @@
       return;
     }
     setAuthMode(mode || 'signup');
+    if ($('#authAutoCreateNote')) $('#authAutoCreateNote').hidden = pendingAfterAuth !== 'createLiveRoom';
     if ($('#authName') && !$('#authName').value && ui.me && ui.me.author) $('#authName').value = ui.me.author;
     if ($('#authPassword')) $('#authPassword').value = '';
     openModal('authModal', opener, authMode === 'signup' ? '#authName' : '#authEmail');
@@ -2049,7 +2157,7 @@
     if ($('#paywallUpgradeLink')) $('#paywallUpgradeLink').href = '/?lang=' + DEMO_LANG + '&plan=studio#trial';
     openModal('paywallModal', opener);
   }
-  if ($('#authBtn')) $('#authBtn').addEventListener('click', e => { pendingAfterAuth = null; openAuthModal(e.currentTarget, 'signup'); });
+  if ($('#authBtn')) $('#authBtn').addEventListener('click', e => { pendingAfterAuth = null; openAuthModal(e.currentTarget, 'login'); });
   if ($('#tabAuthSignup')) $('#tabAuthSignup').addEventListener('click', () => { setAuthMode('signup'); if ($('#authName')) $('#authName').focus(); });
   if ($('#tabAuthLogin')) $('#tabAuthLogin').addEventListener('click', () => { setAuthMode('login'); if ($('#authEmail')) $('#authEmail').focus(); });
   if ($('#paywallPricingBtn')) {
@@ -2062,8 +2170,15 @@
     $('#authLogoutBtn').addEventListener('click', async () => {
       try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
       auth.user = null; auth.rooms = [];
+      ui.me = null;
+      ui.composer.author = '';
+      ui.composer.role = defaultRole();
+      ui.replyMe = {};
+      ui.editComposerAuthor = false;
+      saveAuthor(null);
       renderAuthButton();
       closeModal('authModal');
+      render();
       announce('로그아웃했습니다.');
     });
   }
@@ -2278,6 +2393,7 @@
     const keep = { me: ui.me };
     Object.assign(ui, freshUi(), keep);
     ui.selected = null;
+    syncPinHash(null);
     if (locked()) ui.view = state.approval.version;
     else {
       const keys = allVersions();
@@ -2492,8 +2608,13 @@
     $('#upPinKeepLabel').textContent = '기존 핀 ' + n + '건 유지 (같은 시안의 수정본 교체)';
     $('#uploadPinNote').hidden = false;
     $('#uploadPinNote').classList.toggle('notice-danger', mode === 'clear');
+    const verBreakdown = allVersions()
+      .map(v => ({ v, cnt: state.pins.filter(p => p.version === v).length }))
+      .filter(x => x.cnt > 0)
+      .map(x => DEMO_LANG === 'en' ? (vLabel(x.v) + ': ' + x.cnt) : (vLabel(x.v) + ' ' + x.cnt + '건'))
+      .join(' · ');
     $('#uploadPinNote').textContent = mode === 'keep'
-      ? '같은 비율 좌표에 핀이 유지됩니다. 시안 비율이 달라졌다면 교체 후 위치를 확인해 주세요.'
+      ? (verBreakdown ? '같은 비율 좌표에 핀이 유지됩니다 (' + verBreakdown + '). 시안 비율이 달라졌다면 교체 후 위치를 확인해 주세요.' : '같은 비율 좌표에 핀이 유지됩니다. 시안 비율이 달라졌다면 교체 후 위치를 확인해 주세요.')
       : '주의: 시안을 교체하면 기존 핀 ' + n + '건과 답글 ' + repCount + '건이 모두 삭제됩니다.';
   }
   for (const r of $$('input[name="upPinMode"]')) r.addEventListener('change', () => { ui.uploadPinModeTouched = true; updateUploadPinNote(); });
@@ -2553,7 +2674,11 @@
               const finishRemove = () => {
                 delete images[v];
                 uploadAddedVersions = uploadAddedVersions.filter(x => x !== v);
-                if (ui.view === v) ui.view = allVersions()[allVersions().length - 1];
+                if (ui.view === v) {
+                  const remKeys = allVersions();
+                  const nonEmpty = remKeys.filter(k => !versionIsEmpty(k));
+                  ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : remKeys[remKeys.length - 1];
+                }
                 ensureComparePair();
                 if (!room.id) persistNow();
                 renderUploadSlots(); render();
@@ -2858,7 +2983,8 @@
 
     if (wasSynthetic) {
       for (const v of allVersions()) {
-        if (!pendingKeys.includes(v) && state.versions[v] && state.versions[v].source === 'sample') {
+        const hasKeptPins = !shouldClearPins && state.pins.some(p => p.version === v);
+        if (!pendingKeys.includes(v) && !hasKeptPins && state.versions[v] && state.versions[v].source === 'sample') {
           state.versions[v] = Object.assign({}, state.versions[v], { source: 'upload', fileName: '', src: null, summary: '', uploadedAtKst: '', uploadedAtIso: '' });
           images[v] = { status: 'empty', src: null, w: 864, h: 1152 };
         }
@@ -3643,6 +3769,18 @@
   workspace = loadStoredWorkspace();
   syncActiveState();
   function finishBoot() {
+    const hashInfo = parsePinHash();
+    let missingHashProject = false;
+    if (!room.id && hashInfo && hashInfo.projectId && hashInfo.projectId !== state.project.id) {
+      if (workspace.projects.some(p => p.project.id === hashInfo.projectId)) {
+        workspace.activeId = hashInfo.projectId;
+        syncActiveState();
+        persistNow();
+      } else {
+        missingHashProject = true;
+        syncPinHash(null);
+      }
+    }
     const initKeys = allVersions();
     const savedCtx = loadViewContext();
     let restoreMTab = 'canvas';
@@ -3664,9 +3802,18 @@
       const nonEmpty = userVers.length ? userVers : initKeys.filter(v => !versionIsEmpty(v));
       ui.view = nonEmpty.length ? nonEmpty[nonEmpty.length - 1] : initKeys[0];
     }
-    const hashPin = /^#pin=([A-Za-z0-9_-]+)$/.exec(location.hash || '');
-    if (hashPin && C.findPin(state, hashPin[1])) ui.selected = hashPin[1];
+    if (!missingHashProject && hashInfo && hashInfo.pinId) {
+      const hpPin = C.findPin(state, hashInfo.pinId);
+      if (hpPin) {
+        ui.selected = hpPin.id;
+        if (C.isVersionId(ui.view) && ui.view !== hpPin.version) ui.view = hpPin.version;
+      } else {
+        syncPinHash(null);
+      }
+    }
+    if (missingHashProject) ui.selected = null;
     if (!C.findPin(state, ui.selected)) ui.selected = null;
+    ui.deletedDraft = loadDeletedDraft();
     ensureComparePair();
     for (const v of initKeys) {
       const ver = state.versions[v];
@@ -3676,9 +3823,41 @@
     setMobileTab(restoreMTab);
     booted = true;
     render();
+    if (missingHashProject) announce('링크에 지정된 프로젝트를 찾을 수 없습니다.', true);
     loadImages();
     fetchAuthState();
   }
+  window.addEventListener('hashchange', () => {
+    if (!booted) return;
+    const hashInfo = parsePinHash();
+    if (!hashInfo) return;
+    if (!room.id && hashInfo.projectId && hashInfo.projectId !== state.project.id) {
+      if (workspace.projects.some(p => p.project.id === hashInfo.projectId)) {
+        switchProject(hashInfo.projectId).then(() => {
+          const hp = C.findPin(state, hashInfo.pinId);
+          if (hp) {
+            if (C.isVersionId(ui.view) && ui.view !== hp.version) ui.view = hp.version;
+            selectPin(hp.id, 'card');
+          } else {
+            syncPinHash(null);
+          }
+        });
+      } else {
+        ui.selected = null;
+        syncPinHash(null);
+        render();
+        announce('링크에 지정된 프로젝트를 찾을 수 없습니다.', true);
+      }
+      return;
+    }
+    const hp = C.findPin(state, hashInfo.pinId);
+    if (hp) {
+      if (C.isVersionId(ui.view) && ui.view !== hp.version) ui.view = hp.version;
+      selectPin(hp.id, 'card');
+    } else {
+      syncPinHash(null);
+    }
+  });
   function showRoomNotFound() {
     const appEl = $('#app'), nf = $('#roomNotFound');
     if (appEl) appEl.hidden = true;

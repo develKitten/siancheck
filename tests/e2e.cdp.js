@@ -466,6 +466,40 @@ async function run(base, app, newPage) {
   check('demo-trial-paywall', '무료 체험 1회 소진 후 2회차 클라우드 룸 생성 시 업그레이드 벽 노출', await P.eval(`!document.querySelector('#paywallModal').hidden && document.querySelectorAll('#paywallRoomList .auth-room-item').length === 1`));
   await P.click('#paywallModal [data-close]');
 
+  // 3rd-pass P1 회귀 검증: 로그아웃 시 이전 계정 작성자 초기화 + 로그인 버튼 기본 탭 + 프로젝트 범위 해시(#p=...) + 빈 버전 요약 문구
+  await P.click('#authBtn');
+  await P.wait(`!document.querySelector('#authAccountPane').hidden`, '계정 패널 열림');
+  await P.click('#authLogoutBtn');
+  await P.wait(`!window.__siancheck.auth.user`, '로그아웃 완료');
+  const logoutCleared = await P.eval(`window.__siancheck.ui.me === null && !localStorage.getItem('siancheck.author.v1') && window.__siancheck.ui.composer.author === ''`);
+  await P.click('#authBtn');
+  const loginTabDefault = await P.eval(`document.querySelector('#tabAuthLogin').getAttribute('aria-selected') === 'true'`);
+  await P.click('#authModal [data-close]');
+  check('demo-logout-clear', '로그아웃 시 이전 작성자 이름 초기화 및 로그인 버튼 기본 탭=로그인', logoutCleared && loginTabDefault, { logoutCleared, loginTabDefault });
+
+  await P.goto(base + '/demo?lang=en#p=PRJ-DOES-NOT-EXIST&v=v1&pin=PIN-01');
+  await sleep(150);
+  const hashBlocked = await P.eval(`window.__siancheck.ui.selected === null && location.hash === ''`);
+  check('demo-hash-scope', '다른 프로젝트 ID가 지정된 핀 URL 해시는 현재 프로젝트 핀을 열지 않고 정리', hashBlocked);
+
+  // 샘플에서 V1만 업로드 + Keep 선택 시 V2 예시 이미지 유지(고아 핀 방지) 및 V2 승인 차단 유지 검증
+  const K = await newPage('en-US');
+  await K.goto(base + '/demo?lang=en');
+  const emptyVerSummary = await K.eval(`(() => { const st = window.SiancheckCore.clone(window.__siancheck.state); st.pins = st.pins.filter(p => p.version === 'v2'); return window.SiancheckCore.formatShareSummary(st, 'v1', false); })()`);
+  check('demo-empty-ver-summary', '특정 버전에만 핀이 없을 때 요약 문구가 프로젝트 전체가 아닌 해당 버전 부재를 명시', emptyVerSummary.includes('No requests on this version.'), emptyVerSummary);
+  await K.click('#uploadBtn');
+  const kRoot = (await K.send('DOM.getDocument', { depth: 0 })).root;
+  const kInputs = await K.send('DOM.querySelectorAll', { nodeId: kRoot.nodeId, selector: '#uploadSlots input[type=file]' });
+  await K.send('DOM.setFileInputFiles', { nodeId: kInputs.nodeIds[0], files: [file] });
+  await K.click('input[name="upPinMode"][value="keep"]');
+  await K.wait(`!document.querySelector('#uploadApply').disabled`, 'Keep V1 업로드 준비');
+  await K.click('#uploadApply');
+  await K.wait(`window.__siancheck.state.versions.v1.fileName==='my-design.png'`, 'Keep V1 업로드 적용');
+  const keepCheck = await K.eval(`({v1Ok:window.__siancheck.images.v1.status==='ok',v2Ok:window.__siancheck.images.v2.status==='ok',v2Src:window.__siancheck.state.versions.v2.source,pins:window.__siancheck.state.pins.length})`);
+  await K.click('#approveBtn');
+  const v2Disabled = await K.eval(`document.querySelector('input[name="apVersion"][value="v2"]').disabled === true && document.querySelector('input[name="apVersion"][value="v1"]').disabled === false`);
+  check('demo-keep-v1-no-orphan', '샘플에서 V1만 Keep 업로드 시 V2 핀 고아화 방지 및 V2 예시 시안 승인 차단 유지', keepCheck.v1Ok && keepCheck.v2Ok && keepCheck.v2Src === 'sample' && keepCheck.pins > 0 && v2Disabled, { keepCheck, v2Disabled });
+
   // ---------- 계측과 콘솔 ----------
   const sum = await app.store.summary();
   check('track', '방문, 데모 열람, 요금 열람이 유입 경로별로 집계', sum.bySource.some(r => r.source === 'disquiet' && r.uniqueVisitors === 1 && r.demoOpens === 1 && r.pricingViews === 1), sum.bySource);

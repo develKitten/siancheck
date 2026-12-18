@@ -630,7 +630,7 @@
     }
     const ordered = sortPins(scope);
     if (!ordered.length) {
-      lines.push('', '등록된 수정 요청이 없습니다.');
+      lines.push('', (isVersionId(view) && state.pins.length > 0) ? '이 버전에는 등록된 수정 요청이 없습니다.' : '등록된 수정 요청이 없습니다.');
     } else {
       lines.push('', '[수정 요청 내역]');
       for (const p of ordered) {

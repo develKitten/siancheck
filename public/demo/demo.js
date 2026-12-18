@@ -97,7 +97,8 @@
     '2건째 실시간 클라우드 프로젝트부터는 Solo(월 14,000원) 또는 Studio Team(월 29,000원 · 팀원 무제한) 플랜으로 이용하실 수 있습니다.': 'To create a 2nd live cloud room, upgrade to Solo ($12/mo) or Studio Team ($24/mo · unlimited seats).',
     '진행 중인 무료 체험 룸 다시 열기': 'Reopen your active trial room',
     '현재 결제 없이 14일 유료 플랜 전환 신청만 접수 중이며, 신청 즉시 추가 체험 슬롯을 안내해 드립니다.': 'No payment is collected yet — submit an upgrade request and we’ll unlock additional rooms for your 14-day trial.',
-    '요금 비교': 'View pricing', '유료 플랜 시작하기 →': 'Upgrade plan →',
+    '요금 비교': 'View pricing', '유료 플랜 시작하기 →': 'Upgrade plan →', '업그레이드 요청하기 →': 'Request upgrade →',
+    '가입 또는 로그인을 완료하면 현재 시안으로 무료 실전 클라우드 룸 1회가 즉시 생성됩니다.': 'Once you sign up or log in, your 1 free live cloud room will be created immediately with this design.',
     '클라이언트 화면 미리보기': 'Preview client view', '실시간 클라우드 링크 만들기': 'Create live cloud link', '클라우드 룸 생성 중…': 'Creating live room…',
     '클라이언트 공유 링크': 'Client guest link', '(비회원·카톡 모바일 전달용 · 타인 핀 삭제 불가)': '(no login · mobile-ready · cannot delete others’ pins)',
     '안내 문구 복사': 'Copy invite', '클라이언트 안내 문구와 링크를 복사했습니다.': 'Client invite message and link copied.',
@@ -152,7 +153,10 @@
     '다른 참여자가 먼저 이 핀을 수정했습니다. 아래에서 처리 방식을 선택해 주세요.': 'Another participant updated this pin first. Choose how to proceed below.',
     '최신 저장 내용:': 'Latest saved version:', '최신 내용 불러오기': 'Load latest', '내 초안으로 덮어쓰기': 'Overwrite with my draft',
     '다른 참여자가 편집 중이던 핀을 삭제했습니다. 작성하던 초안을 복사해 보존할 수 있습니다.': 'Another participant deleted this pin while you were editing. You can copy your draft below.',
+    '복구된 핀에 초안 불러오기': 'Restore draft into pin', '작성 중이던 초안을 복구된 핀 편집창에 불러왔습니다.': 'Loaded your saved draft into the restored pin.',
     '초안 복사': 'Copy draft', '작성 중이던 초안을 복사했습니다.': 'Draft copied.',
+    '링크': 'Link', '핀 {n} 링크 복사': 'Copy link to pin {n}', '핀 #{n} 링크를 복사했습니다.': 'Copied link to Pin #{n}.',
+    '링크에 지정된 프로젝트를 찾을 수 없습니다.': 'The project in this link was not found in this browser.',
     '2,000자 이하로 입력해 주세요.': 'Please keep it within 2,000 characters.',
     '이 브라우저에 저장됨': 'Saved in this browser', '저장 중…': 'Saving…', '브라우저에 저장하지 못했습니다. 새로고침 전에 JSON으로 백업해 주세요.': 'Couldn’t save in this browser. Export a JSON backup before refreshing.',
     '로컬 저장 중 · 라이브 공유 시 실시간 클라우드 동기화': 'Saved locally · Use Live share for cloud sync',
@@ -164,7 +168,7 @@
     '수정 요청 내용을 입력하세요 (Ctrl+Enter 등록)': 'Describe the requested change (Ctrl+Enter to post)', '의견 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)': 'Type feedback and press Enter to post (Shift+Enter for new line)', '수정 요청 내용을 입력하세요': 'Describe the requested change', 'Ctrl+Enter로 빠른 등록': 'Post with Ctrl+Enter', 'Enter로 바로 등록': 'Press Enter to post',
     '취소': 'Cancel', '등록': 'Post', '저장': 'Save', '수정': 'Edit', '삭제': 'Delete', '되돌리기': 'Undo', '닫기': 'Close', '열기': 'Open', '다시 열기': 'Reopen', '잠금됨': 'Locked', '(수정됨)': '(edited)', '핀 삭제': 'Delete pin',
     '유형 {v}': 'Type: {v}', '답글 {n}': 'Replies {n}', '답글 달기': 'Write a reply', '변경': 'Change', '답글 작성자': 'Reply author', '작성자 {name}': 'Replying as {name}', '작성자 변경': 'Change', '답글을 남기세요 (Ctrl+Enter 등록)': 'Write a reply (Ctrl+Enter to post)', '답글 입력 후 Enter로 바로 등록 (Shift+Enter 줄바꿈)': 'Write a reply and press Enter to post (Shift+Enter for new line)', '답글을 남기세요': 'Write a reply', '답글 등록': 'Reply',
-    '핀 위치 조정': 'Adjust position', '위치 조정 중': 'Adjusting', 'Enter 저장': 'Enter to save', '클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소': 'Click canvas or use arrows (Shift 5%) · Esc to cancel',
+    '핀 위치 조정': 'Adjust position', '위치 조정 중': 'Adjusting', 'Enter 저장': 'Enter to save', '클릭 또는 화살표 1%p, Shift+화살표 5%p · Esc 취소': 'Click canvas or use arrows (Shift 5%) · Esc to cancel', '시안에서 이동할 위치를 탭하세요': 'Tap the design to move this pin',
     '핀 {n}을 등록했습니다.': 'Pin {n} added.', '핀 {n}를 등록했습니다.': 'Pin {n} added.',
     '핀 {n}을 등록했습니다. (검색·필터를 해제해 새 핀을 표시했습니다)': 'Pin {n} added (search/filter cleared so you can see it).',
     '핀 {n}를 등록했습니다. (검색·필터를 해제해 새 핀을 표시했습니다)': 'Pin {n} added (search/filter cleared so you can see it).', '핀 {n} 위치를 옮겼습니다.': 'Pin {n} moved.', '핀 {n} 내용을 수정했습니다.': 'Pin {n} updated.', '핀 {n} 삭제를 완료했습니다.': 'Pin {n} deleted.', '핀 {n}을 복구했습니다.': 'Pin {n} restored.', '핀 {n}를 복구했습니다.': 'Pin {n} restored.',
@@ -192,6 +196,8 @@
     '예: OO브랜드 2026 홈페이지 리뉴얼': 'e.g. Northwind homepage redesign', 'PNG, JPG, WebP · 파일당 최대 15MB': 'PNG, JPG, WebP · up to 15 MB each', '+ 새 버전 추가': '+ Add version', '+ 새 버전 추가 ({v})': '+ Add version ({v})', '최대 6버전 (V6)': 'Limit reached (V6)', '슬롯 제거': 'Remove slot',
     '기존 핀 처리': 'Existing pins', '기존 핀 모두 비우고 새 시안으로 시작': 'Clear all pins and start fresh', '기존 핀 유지 (같은 시안의 수정본 교체)': 'Keep existing pins (revision of the same design)', '기존 핀 {n}건 모두 비우고 새 시안으로 시작': 'Clear {n} existing pins and start fresh', '기존 핀 {n}건 유지 (같은 시안의 수정본 교체)': 'Keep {n} existing pins (revision of the same design)',
     '같은 비율 좌표에 핀이 유지됩니다. 시안 비율이 달라졌다면 교체 후 위치를 확인해 주세요.': 'Pins stay at the same relative position. If the aspect ratio changed, check them after replacing.',
+    '같은 비율 좌표에 핀이 유지됩니다 ({v}). 시안 비율이 달라졌다면 교체 후 위치를 확인해 주세요.': 'Pins stay at the same relative position ({v}). If the aspect ratio changed, check them after replacing.',
+    '{v} {n}건': '{v}: {n}',
     '주의: 시안을 교체하면 기존 핀 {n}건과 답글이 모두 삭제됩니다.': 'Warning: replacing designs will permanently remove {n} existing pins and their replies.',
     '주의: 시안을 교체하면 기존 핀 {n}건과 답글 {r}건이 모두 삭제됩니다.': 'Warning: replacing designs will permanently remove {n} existing pins and {r} replies.',
     '시안 교체': 'Apply designs',
@@ -372,7 +378,7 @@
         const reqN = C.openRequiredCount(state);
         lines.push('- Status: In review (' + plural(reqN, 'required fix', 'required fixes') + ' open)' + (C.isVersionId(view) && reqN !== c.openRequired ? ' · project total across all versions' : ''));
       }
-      lines.push('', pins.length ? '[Requests]' : 'No requests yet.');
+      lines.push('', pins.length ? '[Requests]' : (C.isVersionId(view) && state.pins.length > 0 ? 'No requests on this version.' : 'No requests yet.'));
       for (const p of C.sortPins(pins)) {
         lines.push('#' + p.number + ' [' + [name(p.version), C.LABEL.priority[p.priority], C.LABEL.status[p.status]].join(' · ') + '] ' + p.author + ' (' + C.LABEL.role[p.role] + '): ' + oneLine(p.body));
         const last = p.replies && p.replies[p.replies.length - 1];
